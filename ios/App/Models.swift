@@ -1,0 +1,82 @@
+import Foundation
+
+struct Flight: Decodable, Identifiable {
+    struct Airport: Decodable {
+        var iata: String?
+        var code: String?
+        var name: String?
+        var city: String?
+    }
+
+    struct Snapshot: Decodable {
+        var origin: Airport?
+        var destination: Airport?
+        var aircraftType: String?
+        var registration: String?
+        var statusText: String?
+    }
+
+    var id: Int
+    var ident: String
+    var date: String
+    var state: String
+    var archived: Bool
+    var snapshot: Snapshot?
+    var attributes: FlightActivityAttributes?
+    var contentState: FlightActivityAttributes.ContentState?
+    var liveActivityActive: Bool
+    var events: [FlightEvent]?
+
+    var presentation: FlightPresentation? {
+        guard let attributes, let contentState else { return nil }
+        return FlightPresentation(attributes: attributes, state: contentState)
+    }
+}
+
+struct FlightEvent: Decodable, Identifiable {
+    var type: String
+    var oldValue: JSONScalar
+    var newValue: JSONScalar
+    var alert: Bool
+    var createdAt: Date
+
+    var id: String { "\(type)-\(createdAt.timeIntervalSince1970)" }
+}
+
+enum JSONScalar: Decodable {
+    case string(String)
+    case number(Double)
+    case bool(Bool)
+    case null
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+        } else if let value = try? container.decode(Bool.self) {
+            self = .bool(value)
+        } else if let value = try? container.decode(Double.self) {
+            self = .number(value)
+        } else {
+            self = .string(try container.decode(String.self))
+        }
+    }
+
+    var text: String? {
+        switch self {
+        case .string(let value): value
+        case .number(let value): value.formatted()
+        case .bool, .null: nil
+        }
+    }
+}
+
+struct FlightCandidate: Decodable, Identifiable {
+    var faFlightId: String
+    var ident: String
+    var origin: String?
+    var destination: String?
+    var scheduledOut: Date?
+
+    var id: String { faFlightId }
+}

@@ -1,7 +1,7 @@
 import ActivityKit
 import Foundation
 
-struct FlightActivityAttributes: ActivityAttributes {
+nonisolated struct FlightActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var status: String
         var gateOrigin: String?

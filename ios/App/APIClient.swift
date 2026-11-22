@@ -1,0 +1,102 @@
+import Foundation
+
+nonisolated struct APIError: Error, LocalizedError {
+    var status: Int
+    var code: String?
+
+    var errorDescription: String? {
+        switch (status, code) {
+        case (401, _): String(localized: "error.unauthorized")
+        case (_, "flight_not_found"): String(localized: "error.flight_not_found")
+        case (_, "flight_too_old"): String(localized: "error.flight_too_old")
+        case (_, "budget_exhausted"): String(localized: "error.budget_exhausted")
+        case (_, "aeroapi_not_configured"): String(localized: "error.aeroapi_not_configured")
+        default: String(localized: "error.http \(status)")
+        }
+    }
+}
+
+enum AddFlightResult {
+    case added(Flight)
+    case choose([FlightCandidate])
+}
+
+struct APIClient {
+    let baseURL: URL
+    let token: String
+
+    init?(settings: BackendSettings?) {
+        guard let settings, settings.isComplete, let url = settings.url else { return nil }
+        baseURL = url
+        token = settings.token
+    }
+
+    private static let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let value = try decoder.singleValueContainer().decode(String.self)
+            return try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(value)
+        }
+        return decoder
+    }()
+
+    private func send(_ method: String, _ path: String, body: [String: String]? = nil) async throws -> (Data, Int) {
+        var request = URLRequest(url: baseURL.appending(path: path))
+        request.httpMethod = method
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(body)
+        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<400).contains(status) else {
+            let code = (try? JSONDecoder().decode([String: String].self, from: data))?["error"]
+            throw APIError(status: status, code: code)
+        }
+        return (data, status)
+    }
+
+    func flights() async throws -> [Flight] {
+        try Self.decoder.decode([Flight].self, from: await send("GET", "flights").0)
+    }
+
+    func flight(id: Int) async throws -> Flight {
+        try Self.decoder.decode(Flight.self, from: await send("GET", "flights/\(id)").0)
+    }
+
+    func addFlight(ident: String, date: String, faFlightId: String? = nil) async throws -> AddFlightResult {
+        var body = ["ident": ident, "date": date]
+        body["faFlightId"] = faFlightId
+        let (data, status) = try await send("POST", "flights", body: body)
+        if status == 300 {
+            struct Candidates: Decodable { var candidates: [FlightCandidate] }
+            return .choose(try Self.decoder.decode(Candidates.self, from: data).candidates)
+        }
+        return .added(try Self.decoder.decode(Flight.self, from: data))
+    }
+
+    func deleteFlight(id: Int) async throws {
+        _ = try await send("DELETE", "flights/\(id)")
+    }
+
+    func registerPushToStartToken(_ token: String) async throws {
+        _ = try await send("POST", "devices/push-to-start-token", body: ["token": token])
+    }
+
+    func registerDeviceToken(_ token: String) async throws {
+        _ = try await send("POST", "devices/device-token", body: ["token": token])
+    }
+
+    func registerLiveActivity(flightId: Int, activityId: String, pushToken: String) async throws {
+        _ = try await send("POST", "flights/\(flightId)/live-activity", body: ["activityId": activityId, "pushToken": pushToken])
+    }
+
+    func endLiveActivity(flightId: Int) async throws {
+        _ = try await send("POST", "flights/\(flightId)/live-activity/end")
+    }
+}
+
+extension Data {
+    var hexString: String { map { String(format: "%02x", $0) }.joined() }
+}
