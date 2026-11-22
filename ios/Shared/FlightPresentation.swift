@@ -3,13 +3,23 @@ import SwiftUI
 
 nonisolated struct FlightPresentation {
     enum Tone {
-        case normal, warning, critical
+        case positive, normal, warning, critical
 
         var color: Color {
             switch self {
-            case .normal: .primary
-            case .warning: .orange
-            case .critical: .red
+            case .positive: Palette.positive
+            case .normal: Palette.accent
+            case .warning: Palette.warning
+            case .critical: Palette.critical
+            }
+        }
+
+        var softColor: Color {
+            switch self {
+            case .positive: Palette.positiveSoft
+            case .normal: Palette.accentSoft
+            case .warning: Palette.warningSoft
+            case .critical: Palette.criticalSoft
             }
         }
     }
@@ -25,6 +35,28 @@ nonisolated struct FlightPresentation {
             guard let scheduled, let expected else { return false }
             return expected.timeIntervalSince(scheduled) >= 5 * 60
         }
+
+        var lateMinutes: Int? {
+            guard isLate, let scheduled, let expected else { return nil }
+            return Int(expected.timeIntervalSince(scheduled) / 60)
+        }
+
+        var tone: Tone { isLate ? .warning : .positive }
+    }
+
+    struct Sign {
+        enum Kind { case departureGate, arrivalGate, baggageBelt }
+
+        var value: String
+        var kind: Kind
+        var changed: Bool
+    }
+
+    struct Countdown {
+        var target: Date
+        var label: LocalizedStringResource
+        var symbol: String
+        var tone: Tone
     }
 
     let attributes: FlightActivityAttributes
@@ -34,13 +66,29 @@ nonisolated struct FlightPresentation {
         seconds.map { Date(timeIntervalSince1970: TimeInterval($0)) }
     }
 
+    var isCancelled: Bool { state.status == "cancelled" }
+
     var isArrivalPhase: Bool {
         state.actualOff != nil || ["airborne", "landed", "at_gate", "done"].contains(state.status)
     }
 
+    var hasLeftGate: Bool { state.actualOut != nil || state.actualOff != nil || isArrivalPhase }
+
+    var hasLanded: Bool { ["landed", "at_gate", "done"].contains(state.status) }
+
+    var isDelayed: Bool { state.delayMinutes >= 15 }
+
     var gate: String? { isArrivalPhase ? state.gateDestination : state.gateOrigin }
     var terminal: String? { isArrivalPhase ? state.terminalDestination : state.terminalOrigin }
     var gateChanged: Bool { !isArrivalPhase && state.gateOriginChanged }
+
+    var sign: Sign? {
+        if isCancelled { return nil }
+        if hasLanded {
+            return state.baggageClaim.map { Sign(value: $0, kind: .baggageBelt, changed: false) }
+        }
+        return gate.map { Sign(value: $0, kind: isArrivalPhase ? .arrivalGate : .departureGate, changed: gateChanged) }
+    }
 
     var departure: Times {
         Times(
@@ -63,14 +111,23 @@ nonisolated struct FlightPresentation {
         return off...on
     }
 
-    var hasLanded: Bool { ["landed", "at_gate", "done"].contains(state.status) }
-
-    var isDelayed: Bool { state.delayMinutes >= 15 }
+    var countdown: Countdown? {
+        if isCancelled || hasLanded { return nil }
+        let tone: Tone = isDelayed ? .warning : .positive
+        if hasLeftGate {
+            guard let target = Self.date(state.estimatedOn ?? state.estimatedIn ?? state.scheduledIn) else { return nil }
+            return Countdown(target: target, label: "countdown.landing", symbol: "airplane.arrival", tone: tone)
+        }
+        guard let target = Self.date(state.estimatedOut ?? state.scheduledOut) else { return nil }
+        return Countdown(target: target, label: "countdown.departure", symbol: isDelayed ? "clock.badge.exclamationmark" : "airplane.departure", tone: tone)
+    }
 
     var forecastMinutes: Int? {
         guard let minutes = state.predictedDelayMinutes, minutes > max(state.delayMinutes, 0) else { return nil }
         return minutes
     }
+
+    var airlineCode: String { airlineDesignator(of: attributes.ident) }
 
     var status: LocalizedStringResource {
         switch state.status {
@@ -86,14 +143,38 @@ nonisolated struct FlightPresentation {
         }
     }
 
+    var shortStatus: LocalizedStringResource {
+        isDelayed && !hasLeftGate && !isCancelled ? "status.delay_short \(state.delayMinutes)" : status
+    }
+
+    var statusSymbol: String {
+        switch state.status {
+        case "cancelled": "xmark.circle.fill"
+        case "diverted": "arrow.triangle.branch"
+        case "departed": "airplane.departure"
+        case "airborne": "airplane"
+        case "landed", "at_gate", "done": "checkmark.circle.fill"
+        default: isDelayed ? "clock.badge.exclamationmark" : "checkmark.circle.fill"
+        }
+    }
+
     var tone: Tone {
         switch state.status {
         case "cancelled": .critical
         case "diverted": .warning
-        case "scheduled", "boarding_window": isDelayed ? .warning : .normal
-        default: .normal
+        case "departed", "airborne": .normal
+        case "landed", "at_gate", "done": .positive
+        default: isDelayed ? .warning : .positive
         }
     }
+}
+
+nonisolated func airlineDesignator(of ident: String) -> String {
+    let characters = Array(ident.uppercased())
+    if characters.count >= 3, characters[0...2].allSatisfy(\.isLetter) {
+        return String(characters[0...2])
+    }
+    return String(characters.prefix(2))
 }
 
 nonisolated func localDateTime(_ date: Date, in timeZone: TimeZone) -> String {
@@ -104,6 +185,12 @@ nonisolated func localDateTime(_ date: Date, in timeZone: TimeZone) -> String {
 
 nonisolated func localTime(_ date: Date, in timeZone: TimeZone) -> String {
     var style = Date.FormatStyle(date: .omitted, time: .shortened)
+    style.timeZone = timeZone
+    return date.formatted(style)
+}
+
+nonisolated func localDay(_ date: Date, in timeZone: TimeZone) -> String {
+    var style = Date.FormatStyle().weekday(.abbreviated).day().month(.abbreviated)
     style.timeZone = timeZone
     return date.formatted(style)
 }

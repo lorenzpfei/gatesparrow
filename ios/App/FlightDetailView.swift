@@ -12,36 +12,37 @@ struct FlightDetailView: View {
     var body: some View {
         List {
             if let errorMessage {
-                Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.critical)
             }
             if let flight, let p = flight.presentation {
-                header(flight, p)
-                legSection("detail.departure", airport: flight.snapshot?.origin, code: p.attributes.originIata, times: p.departure,
-                           actualLabel: p.state.actualOut != nil ? "detail.actual" : nil,
-                           gate: p.state.gateOrigin, terminal: p.state.terminalOrigin, gateChanged: p.state.gateOriginChanged, belt: nil)
-                legSection("detail.arrival", airport: flight.snapshot?.destination, code: p.attributes.destinationIata, times: p.arrival,
-                           actualLabel: p.state.actualIn != nil ? "detail.actual" : nil,
-                           gate: p.state.gateDestination, terminal: p.state.terminalDestination, gateChanged: false, belt: p.state.baggageClaim)
+                headline(p)
                 if let minutes = p.forecastMinutes {
-                    Section {
-                        Label("detail.forecast \(minutes)", systemImage: "clock.badge.exclamationmark")
-                    } footer: {
-                        Text("detail.forecast.footer")
-                    }
+                    forecast(minutes)
                 }
+                departureSection(flight, p)
+                arrivalSection(flight, p)
                 liveActivitySection(flight)
                 aircraftSection(flight)
                 eventsSection(flight)
             } else if let flight {
                 Section {
-                    Text("detail.pending \(flight.date)").foregroundStyle(.secondary)
+                    Text("detail.pending \(flight.date)").foregroundStyle(Palette.inkSecondary)
                 }
             }
         }
         .navigationTitle(flight?.attributes?.ident ?? flight?.ident ?? "")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let flight {
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 6) {
+                        AirlineMark(code: airlineDesignator(of: flight.attributes?.ident ?? flight.ident))
+                        Text(flight.attributes?.ident ?? flight.ident).font(.headline)
+                    }
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
-                Button("action.delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
+                Button("action.delete", systemImage: "trash") { isConfirmingDelete = true }
             }
         }
         .confirmationDialog("detail.delete.confirm", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
@@ -66,57 +67,80 @@ struct FlightDetailView: View {
         }
     }
 
-    private func header(_ flight: Flight, _ p: FlightPresentation) -> some View {
+    private func headline(_ p: FlightPresentation) -> some View {
         Section {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(p.attributes.originIata) – \(p.attributes.destinationIata)")
-                    .font(.largeTitle.weight(.bold))
-                    .fontDesign(.rounded)
-                Text(p.status)
-                    .font(.headline)
-                    .foregroundStyle(p.tone.color)
-                if let text = flight.snapshot?.statusText {
-                    Text(text).font(.subheadline).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                if let countdown = p.countdown {
+                    Text(countdown.label).font(.subheadline).foregroundStyle(Palette.inkSecondary)
+                    CountdownText(target: countdown.target, fontSize: 40)
                 }
+                StatusPill(flight: p)
             }
             .padding(.vertical, 4)
         }
     }
 
-    private func legSection(_ title: LocalizedStringKey, airport: Flight.Airport?, code: String, times: FlightPresentation.Times,
-                            actualLabel: LocalizedStringKey?, gate: String?, terminal: String?, gateChanged: Bool, belt: String?) -> some View {
+    private func forecast(_ minutes: Int) -> some View {
         Section {
-            if let name = airport?.name ?? airport?.city {
-                LabeledContent(code, value: name)
-            }
-            if let scheduled = times.scheduled {
-                LabeledContent("detail.scheduled") { timeText(scheduled, times.timeZone) }
-            }
-            if let expected = times.expected, expected != times.scheduled {
-                LabeledContent(actualLabel ?? "detail.expected") {
-                    timeText(expected, times.timeZone).foregroundStyle(times.isLate ? .orange : .primary)
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "clock.badge.questionmark").foregroundStyle(Palette.inkSecondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("detail.forecast \(minutes)").font(.headline)
+                    Text("detail.forecast.footer").font(.subheadline).foregroundStyle(Palette.inkSecondary)
                 }
             }
-            LabeledContent("label.gate") {
-                HStack(spacing: 6) {
-                    if gateChanged {
-                        Image(systemName: "arrow.left.arrow.right").foregroundStyle(.orange)
-                    }
-                    Text(gate ?? "–").font(.title3.weight(.bold)).fontDesign(.rounded)
-                        .foregroundStyle(gateChanged ? .orange : .primary)
-                }
-            }
-            LabeledContent("label.terminal", value: terminal ?? "–")
-            if let belt {
-                LabeledContent("label.baggage_claim", value: belt)
-            }
-        } header: {
-            Text(title)
+            .padding(12)
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.inkSecondary, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
         }
     }
 
-    private func timeText(_ date: Date, _ timeZone: TimeZone) -> some View {
-        Text(localTime(date, in: timeZone)).monospacedDigit()
+    private func departureSection(_ flight: Flight, _ p: FlightPresentation) -> some View {
+        Section {
+            StationView(
+                symbol: "airplane.departure",
+                code: p.attributes.originIata,
+                airport: flight.snapshot?.origin,
+                times: p.departure,
+                isActual: p.state.actualOut != nil,
+                cancelled: p.isCancelled,
+                terminal: p.state.terminalOrigin,
+                gate: p.state.gateOrigin,
+                sign: p.isArrivalPhase ? nil : p.sign
+            )
+        } header: {
+            Text("detail.departure")
+        } footer: {
+            if let out = p.departure.scheduled, let arrival = p.arrival.scheduled, arrival > out {
+                Text("detail.flight_time \(Date.ComponentsFormatStyle(style: .abbreviated, fields: [.hour, .minute]).format(out..<arrival))")
+            }
+        }
+    }
+
+    private func arrivalSection(_ flight: Flight, _ p: FlightPresentation) -> some View {
+        Section {
+            StationView(
+                symbol: "airplane.arrival",
+                code: p.attributes.destinationIata,
+                airport: flight.snapshot?.destination,
+                times: p.arrival,
+                isActual: p.state.actualIn != nil,
+                cancelled: p.isCancelled,
+                terminal: p.state.terminalDestination,
+                gate: p.state.gateDestination,
+                sign: p.isArrivalPhase && !p.hasLanded ? p.sign : nil
+            )
+            if let belt = p.state.baggageClaim {
+                HStack {
+                    Text("label.baggage_belt")
+                    Spacer()
+                    SignView(sign: .init(value: belt, kind: .baggageBelt, changed: false))
+                }
+            }
+        } header: {
+            Text("detail.arrival")
+        }
     }
 
     private func liveActivitySection(_ flight: Flight) -> some View {
@@ -160,23 +184,105 @@ struct FlightDetailView: View {
         if !events.isEmpty {
             Section("detail.events") {
                 ForEach(events) { event in
-                    HStack(alignment: .firstTextBaseline) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: EventDescription.symbol(for: event.type))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .frame(width: 22)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(EventDescription.title(for: event.type)!)
                                 .fontWeight(event.alert ? .semibold : .regular)
                             if let change = EventDescription.change(event) {
-                                Text(change).font(.subheadline).foregroundStyle(.secondary)
+                                Text(change).font(.subheadline).foregroundStyle(Palette.inkSecondary)
                             }
                         }
                         Spacer()
                         Text(event.createdAt, format: .dateTime.hour().minute())
                             .font(.subheadline)
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Palette.inkSecondary)
                     }
                 }
             }
         }
+    }
+}
+
+private struct StationView: View {
+    let symbol: String
+    let code: String
+    let airport: Flight.Airport?
+    let times: FlightPresentation.Times
+    let isActual: Bool
+    let cancelled: Bool
+    let terminal: String?
+    let gate: String?
+    let sign: FlightPresentation.Sign?
+
+    private var timeLabel: LocalizedStringKey {
+        if isActual { return "detail.actual" }
+        return times.isLate ? "detail.expected" : "detail.scheduled"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).foregroundStyle(Palette.inkSecondary)
+                Text(code).fontWeight(.bold)
+                if let name = airport?.city ?? airport?.name {
+                    Text(name).foregroundStyle(Palette.inkSecondary).lineLimit(1)
+                }
+            }
+            .font(.subheadline)
+            HStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if let display = times.display {
+                            Text(localTime(display, in: times.timeZone))
+                                .font(.system(size: 34, weight: .bold, design: .rounded))
+                                .strikethrough(cancelled)
+                        }
+                        if times.isLate, !cancelled, let scheduled = times.scheduled {
+                            Text(localTime(scheduled, in: times.timeZone))
+                                .font(.subheadline)
+                                .strikethrough()
+                                .foregroundStyle(Palette.inkSecondary)
+                        }
+                    }
+                    .monospacedDigit()
+                    HStack(spacing: 4) {
+                        if let late = times.lateMinutes, !cancelled {
+                            HStack(spacing: 2) {
+                                Image(systemName: "clock")
+                                Text("status.delay_short \(late)")
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Palette.warning)
+                        }
+                        Text(timeLabel)
+                        if let terminal {
+                            Text(verbatim: "·")
+                            Text("label.terminal")
+                            Text(terminal)
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(Palette.inkSecondary)
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 2) {
+                    if let sign {
+                        SignView(sign: sign, size: .large)
+                    } else {
+                        Text(gate ?? "–")
+                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                    }
+                    Text(LocalizedStringKey(sign?.changed == true ? "label.gate_changed" : "label.gate"))
+                        .font(.caption)
+                        .foregroundStyle(Palette.inkSecondary)
+                }
+            }
+        }
+        .padding(.vertical, 4)
     }
 }
 
@@ -193,6 +299,18 @@ private enum EventDescription {
         case "cancelled": "status.cancelled"
         case "diverted": "status.diverted"
         default: nil
+        }
+    }
+
+    static func symbol(for type: String) -> String {
+        switch type {
+        case "gate_origin_changed", "gate_destination_changed": "arrow.left.arrow.right"
+        case "terminal_origin_changed", "terminal_destination_changed": "building.2"
+        case "baggage_claim_set": "suitcase.rolling.fill"
+        case "delay_changed": "clock"
+        case "predicted_delay_changed": "clock.badge.questionmark"
+        case "cancelled": "xmark.circle"
+        default: "arrow.triangle.branch"
         }
     }
 

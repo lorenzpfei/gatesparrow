@@ -1,0 +1,307 @@
+import SwiftUI
+import UIKit
+
+nonisolated enum AirlineLogos {
+    static let appGroup = "group.com.pfeitec.gatesparrow"
+
+    static func fileURL(for code: String) -> URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
+            .appending(path: "logos", directoryHint: .isDirectory)
+            .appending(path: "\(code).png")
+    }
+
+    static func image(for code: String) -> UIImage? {
+        guard let url = fileURL(for: code) else { return nil }
+        return UIImage(contentsOfFile: url.path(percentEncoded: false))
+    }
+}
+
+struct AirlineMark: View {
+    let code: String
+    var size: CGFloat = 20
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
+        Group {
+            if let image = AirlineLogos.image(for: code) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .padding(size * 0.08)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.white)
+            } else {
+                Text(code)
+                    .font(.system(size: size * 0.36, weight: .bold, design: .rounded))
+                    .foregroundStyle(Palette.inkSecondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Palette.accentSoft)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.black.opacity(0.1), lineWidth: 0.5))
+        .accessibilityHidden(true)
+    }
+}
+
+struct StatusPill: View {
+    let flight: FlightPresentation
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: flight.statusSymbol)
+            Text(flight.status)
+        }
+        .font(.caption.weight(.semibold))
+        .lineLimit(1)
+        .foregroundStyle(flight.tone.color)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(flight.tone.softColor, in: Capsule())
+    }
+}
+
+struct SignView: View {
+    enum Size { case compact, regular, large }
+
+    let sign: FlightPresentation.Sign
+    var size: Size = .regular
+
+    private var symbol: String {
+        if sign.changed { return "arrow.left.arrow.right" }
+        switch sign.kind {
+        case .departureGate: return "airplane.departure"
+        case .arrivalGate: return "airplane.arrival"
+        case .baggageBelt: return "suitcase.rolling.fill"
+        }
+    }
+
+    private var valueSize: CGFloat {
+        switch size {
+        case .compact: 13
+        case .regular: 17
+        case .large: 22
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: valueSize * 0.2) {
+            Image(systemName: symbol).font(.system(size: valueSize * 0.65, weight: .bold))
+            Text(sign.value)
+                .font(.system(size: valueSize, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+        }
+        .foregroundStyle(sign.changed ? Palette.signChangedInk : Palette.signInk)
+        .padding(.horizontal, valueSize * 0.4)
+        .padding(.vertical, valueSize * 0.15)
+        .background(sign.changed ? Palette.signChanged : Palette.sign, in: RoundedRectangle(cornerRadius: valueSize * 0.4, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(sign.kind == .baggageBelt ? Text("a11y.baggage_belt \(sign.value)") : Text("a11y.gate \(sign.value)"))
+    }
+}
+
+struct CountdownText: View {
+    let target: Date
+    var fontSize: CGFloat = 17
+
+    private var width: CGFloat {
+        let remaining = target.timeIntervalSinceNow
+        let characters: CGFloat = remaining < 3600 ? 3 : remaining < 36000 ? 6 : 7
+        return ceil(characters * fontSize * 0.64)
+    }
+
+    var body: some View {
+        Text(
+            TimeDataSource<Range<Date>>.dateRange(endingAt: target),
+            format: Date.ComponentsFormatStyle(style: .narrow, locale: Locale(identifier: "en"), fields: [.hour, .minute])
+        )
+        .font(.system(size: fontSize, weight: .bold, design: .rounded))
+        .monospacedDigit()
+        .lineLimit(1)
+        .frame(width: width, alignment: .leading)
+    }
+}
+
+struct AirportTime: View {
+    let code: String
+    let times: FlightPresentation.Times
+    let alignment: HorizontalAlignment
+    var colored = true
+    var cancelled = false
+
+    var body: some View {
+        VStack(alignment: alignment, spacing: 1) {
+            Text(code).font(.system(size: 24, weight: .bold, design: .rounded))
+            HStack(spacing: 4) {
+                if alignment == .trailing { scheduledStruck }
+                if let display = times.display {
+                    Text(localTime(display, in: times.timeZone))
+                        .font(.subheadline.weight(.semibold))
+                        .strikethrough(cancelled)
+                        .foregroundStyle(cancelled ? Palette.inkSecondary : colored ? times.tone.color : Palette.accent)
+                }
+                if alignment == .leading { scheduledStruck }
+            }
+            .monospacedDigit()
+        }
+    }
+
+    @ViewBuilder
+    private var scheduledStruck: some View {
+        if times.isLate, !cancelled, let scheduled = times.scheduled {
+            Text(localTime(scheduled, in: times.timeZone))
+                .font(.caption)
+                .strikethrough()
+                .foregroundStyle(Palette.inkSecondary)
+        }
+    }
+}
+
+nonisolated private struct DashedLine: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: 0, y: rect.midY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        }
+    }
+}
+
+struct RouteLine: View {
+    let flight: FlightPresentation
+
+    var body: some View {
+        if let interval = flight.flightInterval, !flight.hasLanded {
+            ProgressView(timerInterval: interval, countsDown: false) {
+                EmptyView()
+            } currentValueLabel: {
+                EmptyView()
+            }
+            .progressViewStyle(.linear)
+            .tint(Palette.accent)
+            .accessibilityLabel(Text("a11y.progress"))
+        } else if flight.hasLanded {
+            Capsule().fill(Palette.accent).frame(height: 4)
+        } else {
+            HStack(spacing: 6) {
+                DashedLine().stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [1, 5]))
+                Image(systemName: "airplane").font(.caption)
+                DashedLine().stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [1, 5]))
+            }
+            .frame(height: 12)
+            .foregroundStyle(Palette.inkSecondary)
+        }
+    }
+}
+
+struct ForecastNote: View {
+    let minutes: Int
+    var calm = false
+
+    var body: some View {
+        let color = calm ? Palette.inkSecondary : Palette.warning
+        HStack(spacing: 4) {
+            Image(systemName: "clock.badge.questionmark")
+            Text("activity.forecast \(minutes)")
+        }
+        .font(.caption.weight(.medium))
+        .lineLimit(1)
+        .foregroundStyle(color)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .overlay(Capsule().strokeBorder(color, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+    }
+}
+
+struct FlightFooter: View {
+    let flight: FlightPresentation
+    var signSize: SignView.Size = .regular
+
+    var body: some View {
+        if flight.isCancelled {
+            Text("alert.cancelled.body")
+                .font(.subheadline)
+                .foregroundStyle(Palette.inkSecondary)
+        } else {
+            HStack(alignment: .center, spacing: 8) {
+                leading
+                Spacer(minLength: 4)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        caption
+                        signView
+                    }
+                    signView
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var leading: some View {
+        if let countdown = flight.countdown {
+            HStack(spacing: 4) {
+                Image(systemName: countdown.symbol).foregroundStyle(countdown.tone.color)
+                Text(countdown.label).foregroundStyle(Palette.accent)
+                CountdownText(target: countdown.target, fontSize: 16).foregroundStyle(countdown.tone.color)
+            }
+            .font(.subheadline.weight(.semibold))
+        } else if flight.hasLanded {
+            Text(LocalizedStringKey(flight.sign == nil ? "status.at_gate" : "label.baggage_belt"))
+                .font(.subheadline.weight(.semibold))
+        }
+    }
+
+    @ViewBuilder
+    private var caption: some View {
+        if flight.gateChanged {
+            Text("label.gate_changed").font(.caption.weight(.semibold)).foregroundStyle(Palette.warning)
+        } else {
+            HStack(spacing: 3) {
+                if let terminal = flight.terminal { Text("label.terminal_short \(terminal)") }
+                if flight.terminal != nil { Text(verbatim: "·") }
+                Text("label.gate")
+                if flight.hasLanded, let gate = flight.state.gateDestination { Text(gate).fontWeight(.semibold) }
+            }
+            .font(.caption)
+            .foregroundStyle(Palette.inkSecondary)
+        }
+    }
+
+    @ViewBuilder
+    private var signView: some View {
+        if let sign = flight.sign {
+            SignView(sign: sign, size: signSize)
+        }
+    }
+}
+
+struct FlightCard: View {
+    let flight: FlightPresentation
+    var isStale = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                AirlineMark(code: flight.airlineCode)
+                Text(flight.attributes.ident).font(.subheadline.weight(.semibold))
+                Spacer(minLength: 8)
+                StatusPill(flight: flight)
+            }
+            HStack(alignment: .center, spacing: 10) {
+                AirportTime(code: flight.attributes.originIata, times: flight.departure, alignment: .leading, cancelled: flight.isCancelled)
+                RouteLine(flight: flight)
+                AirportTime(code: flight.attributes.destinationIata, times: flight.arrival, alignment: .trailing, cancelled: flight.isCancelled)
+            }
+            FlightFooter(flight: flight)
+            if isStale {
+                Label("activity.stale", systemImage: "exclamationmark.arrow.circlepath")
+                    .font(.caption)
+                    .foregroundStyle(Palette.inkSecondary)
+            } else if let minutes = flight.forecastMinutes {
+                ForecastNote(minutes: minutes)
+            }
+        }
+    }
+}

@@ -5,182 +5,167 @@ import WidgetKit
 struct FlightLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: FlightActivityAttributes.self) { context in
-            LockScreenView(flight: FlightPresentation(attributes: context.attributes, state: context.state), isStale: context.isStale)
+            ActivityContentView(flight: FlightPresentation(attributes: context.attributes, state: context.state), isStale: context.isStale)
+                .environment(\.colorScheme, .dark)
+                .activityBackgroundTint(Palette.night)
+                .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             let flight = FlightPresentation(attributes: context.attributes, state: context.state)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    AirportTime(code: flight.attributes.originIata, times: flight.departure, alignment: .leading)
+                    AirportTime(code: flight.attributes.originIata, times: flight.departure, alignment: .leading, cancelled: flight.isCancelled)
                         .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    AirportTime(code: flight.attributes.destinationIata, times: flight.arrival, alignment: .trailing)
+                    AirportTime(code: flight.attributes.destinationIata, times: flight.arrival, alignment: .trailing, cancelled: flight.isCancelled)
                         .padding(.trailing, 4)
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    VStack(spacing: 2) {
-                        Text(flight.attributes.ident).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        Text(flight.status).font(.subheadline.weight(.semibold)).foregroundStyle(flight.tone.color)
+                    VStack(spacing: 4) {
+                        HStack(spacing: 4) {
+                            AirlineMark(code: flight.airlineCode, size: 16)
+                            Text(flight.attributes.ident).font(.caption.weight(.semibold))
+                        }
+                        StatusPill(flight: flight)
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 10) {
-                        RouteLine(flight: flight)
-                        GateRow(flight: flight)
+                        if flight.flightInterval != nil, !flight.hasLanded {
+                            RouteLine(flight: flight)
+                        }
+                        FlightFooter(flight: flight, signSize: .large)
                     }
                     .padding(.horizontal, 4)
                 }
             } compactLeading: {
-                HStack(spacing: 4) {
-                    Image(systemName: flight.isArrivalPhase ? "airplane.arrival" : "airplane.departure")
-                    Text(flight.gate ?? flight.attributes.ident)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(flight.gateChanged ? .orange : .primary)
-                }
+                CompactLeading(flight: flight)
             } compactTrailing: {
-                CompactTime(flight: flight)
+                CompactTrailing(flight: flight)
             } minimal: {
-                if let gate = flight.gate {
-                    Text(gate).font(.caption2.weight(.bold)).minimumScaleFactor(0.6)
-                } else {
-                    Image(systemName: "airplane")
-                }
+                MinimalView(flight: flight)
             }
+            .keylineTint(Palette.accent)
         }
+        .supplementalActivityFamilies([.small])
     }
 }
 
-private struct LockScreenView: View {
+private struct ActivityContentView: View {
+    @Environment(\.activityFamily) private var family
     let flight: FlightPresentation
     let isStale: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(flight.attributes.ident).font(.headline)
-                Spacer()
-                Text(flight.status)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(flight.tone.color)
+        switch family {
+        case .small:
+            WatchView(flight: flight)
+        default:
+            FlightCard(flight: flight, isStale: isStale)
+                .padding(16)
+                .dynamicTypeSize(...DynamicTypeSize.large)
+        }
+    }
+}
+
+private struct WatchView: View {
+    let flight: FlightPresentation
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                AirlineMark(code: flight.airlineCode, size: 14)
+                Text(flight.attributes.ident).font(.caption2.weight(.semibold))
+                Spacer(minLength: 4)
+                HStack(spacing: 2) {
+                    Image(systemName: flight.statusSymbol)
+                    Text(flight.shortStatus)
+                }
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+                .foregroundStyle(flight.tone.color)
             }
-            HStack(alignment: .center, spacing: 12) {
-                AirportTime(code: flight.attributes.originIata, times: flight.departure, alignment: .leading)
+            HStack(alignment: .center) {
+                if let countdown = flight.countdown {
+                    CountdownText(target: countdown.target, fontSize: 22).foregroundStyle(countdown.tone.color)
+                } else {
+                    Text(flight.status).font(.headline).foregroundStyle(flight.tone.color)
+                }
+                Spacer(minLength: 4)
+                if let sign = flight.sign {
+                    SignView(sign: sign, size: .compact)
+                }
+            }
+            if flight.flightInterval != nil, !flight.hasLanded {
                 RouteLine(flight: flight)
-                AirportTime(code: flight.attributes.destinationIata, times: flight.arrival, alignment: .trailing)
-            }
-            GateRow(flight: flight)
-            if let minutes = flight.forecastMinutes {
-                Label("activity.forecast \(minutes)", systemImage: "clock.badge.exclamationmark")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if isStale {
-                Label("activity.stale", systemImage: "exclamationmark.arrow.circlepath")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
-        .padding(16)
+        .padding(10)
     }
 }
 
-private struct AirportTime: View {
-    let code: String
-    let times: FlightPresentation.Times
-    let alignment: HorizontalAlignment
-
-    var body: some View {
-        VStack(alignment: alignment, spacing: 2) {
-            Text(code).font(.title2.weight(.bold)).fontDesign(.rounded)
-            if let display = times.display {
-                Text(localTime(display, in: times.timeZone))
-                    .font(.subheadline.weight(.medium))
-                    .monospacedDigit()
-                    .foregroundStyle(times.isLate ? .orange : .primary)
-            }
-            if times.isLate, let scheduled = times.scheduled {
-                Text(localTime(scheduled, in: times.timeZone))
-                    .font(.caption)
-                    .monospacedDigit()
-                    .strikethrough()
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
-private struct RouteLine: View {
+private struct CompactLeading: View {
     let flight: FlightPresentation
 
     var body: some View {
-        if let interval = flight.flightInterval, !flight.hasLanded {
-            ProgressView(timerInterval: interval, countsDown: false) {
-                EmptyView()
-            } currentValueLabel: {
-                EmptyView()
+        if let countdown = flight.countdown {
+            HStack(spacing: 3) {
+                Image(systemName: countdown.symbol)
+                CountdownText(target: countdown.target, fontSize: 15)
             }
-            .progressViewStyle(.linear)
-            .tint(.primary)
+            .foregroundStyle(countdown.tone.color)
+        } else if flight.isCancelled {
+            HStack(spacing: 3) {
+                Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.critical)
+                Text(flight.attributes.ident).fontWeight(.semibold)
+            }
         } else {
-            HStack(spacing: 6) {
-                Capsule().frame(height: 2)
-                Image(systemName: "airplane").font(.caption)
-                Capsule().frame(height: 2)
-            }
-            .foregroundStyle(flight.hasLanded ? .primary : .tertiary)
-        }
-    }
-}
-
-private struct GateRow: View {
-    let flight: FlightPresentation
-
-    var body: some View {
-        HStack(alignment: .lastTextBaseline, spacing: 20) {
-            InfoValue(label: "label.gate", value: flight.gate, prominent: true, highlighted: flight.gateChanged)
-            InfoValue(label: "label.terminal", value: flight.terminal)
-            if let belt = flight.state.baggageClaim, flight.isArrivalPhase {
-                InfoValue(label: "label.baggage_claim", value: belt)
-            }
-            Spacer(minLength: 0)
-            if flight.gateChanged {
-                Label("label.gate_changed", systemImage: "arrow.left.arrow.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.orange)
+            HStack(spacing: 3) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.positive)
+                Text(flight.attributes.destinationIata).fontWeight(.semibold)
             }
         }
     }
 }
 
-private struct InfoValue: View {
-    let label: LocalizedStringKey
-    let value: String?
-    var prominent = false
-    var highlighted = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            Text(value ?? "–")
-                .font(prominent ? .title.weight(.bold) : .title3.weight(.semibold))
-                .fontDesign(.rounded)
-                .foregroundStyle(highlighted ? .orange : .primary)
-                .contentTransition(.numericText())
-        }
-    }
-}
-
-private struct CompactTime: View {
+private struct CompactTrailing: View {
     let flight: FlightPresentation
 
     var body: some View {
         let times = flight.isArrivalPhase ? flight.arrival : flight.departure
-        if let display = times.display {
+        if let sign = flight.sign {
+            SignView(sign: sign, size: .compact)
+        } else if let display = times.display {
             Text(localTime(display, in: times.timeZone))
+                .fontWeight(.semibold)
                 .monospacedDigit()
-                .foregroundStyle(times.isLate && flight.tone == .normal ? .orange : flight.tone.color)
+                .strikethrough(flight.isCancelled)
+                .foregroundStyle(flight.isCancelled ? Palette.inkSecondary : Palette.accent)
+        }
+    }
+}
+
+private struct MinimalView: View {
+    let flight: FlightPresentation
+
+    var body: some View {
+        if flight.isCancelled {
+            Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.critical)
+        } else if let interval = flight.flightInterval, !flight.hasLanded {
+            ProgressView(timerInterval: interval, countsDown: false) {
+                EmptyView()
+            } currentValueLabel: {
+                Image(systemName: "airplane").font(.system(size: 9, weight: .bold))
+            }
+            .progressViewStyle(.circular)
+            .tint(Palette.accent)
+        } else if let sign = flight.sign {
+            Text(sign.value)
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .minimumScaleFactor(0.6)
+                .foregroundStyle(sign.changed ? Palette.warning : Palette.accent)
         } else {
-            Text(flight.status).foregroundStyle(flight.tone.color)
+            Image(systemName: "airplane")
         }
     }
 }

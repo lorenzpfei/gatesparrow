@@ -35,6 +35,11 @@ final class FlightStore {
         } catch {
             errorMessage = error.localizedDescription
         }
+        let codes = Set(flights.map { airlineDesignator(of: $0.attributes?.ident ?? $0.ident) })
+        if await AirlineLogoLoader.loadMissing(codes) {
+            // Logos live on disk, so reassigning is what makes the list redraw with them.
+            flights = flights
+        }
     }
 
     func delete(_ flight: Flight) async {

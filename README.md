@@ -85,11 +85,13 @@ All routes except `/health` and `/internal/tick` need `Authorization: Bearer $AP
 
 ## iOS app
 
-Requires Xcode 26 and a physical iPhone on iOS 17.2 or later.
+Requires Xcode 26 and a physical iPhone on iOS 18 or later. The Live Activity also appears in the Apple Watch Smart Stack (watchOS 11 or later).
 
 1. `brew install xcodegen`, then `cd ios && xcodegen`.
 2. `project.yml` uses bundle ID `com.pfeitec.gatesparrow` and team `M697FU479Y`. The bundle ID must match `APNS_BUNDLE_ID`.
 3. Open `GateSparrow.xcodeproj`, run on the device, allow notifications, open Settings in the app and enter the backend URL and token.
+
+Airline logos are downloaded once by the app from an unofficial image CDN (`pics.avs.io`) into the App Group `group.com.pfeitec.gatesparrow`, where the widget reads them; without a logo the airline code is shown. No logo files are committed.
 
 The app registers the push-to-start token, the regular device token and the token of every running Live Activity with the backend. All visible text lives in `ios/Shared/Localizable.xcstrings` (English and German); push alerts reference its `alert.*` keys.
 

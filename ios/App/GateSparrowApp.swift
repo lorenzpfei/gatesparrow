@@ -33,6 +33,7 @@ struct GateSparrowApp: App {
         WindowGroup {
             FlightListView()
                 .environment(appDelegate.store)
+                .tint(Palette.accent)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await appDelegate.store.refresh() } }
