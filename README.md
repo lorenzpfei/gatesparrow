@@ -88,7 +88,7 @@ All routes except `/health` and `/internal/tick` need `Authorization: Bearer $AP
 Requires Xcode 26 and a physical iPhone on iOS 17.2 or later.
 
 1. `brew install xcodegen`, then `cd ios && xcodegen`.
-2. In `project.yml` set `bundleIdPrefix`, both `PRODUCT_BUNDLE_IDENTIFIER`s and `DEVELOPMENT_TEAM`, or set them in Xcode under Signing & Capabilities. The bundle ID must match `APNS_BUNDLE_ID`.
+2. `project.yml` uses bundle ID `com.pfeitec.gatesparrow` and team `M697FU479Y`. The bundle ID must match `APNS_BUNDLE_ID`.
 3. Open `GateSparrow.xcodeproj`, run on the device, allow notifications, open Settings in the app and enter the backend URL and token.
 
 The app registers the push-to-start token, the regular device token and the token of every running Live Activity with the backend. All visible text lives in `ios/Shared/Localizable.xcstrings` (English and German); push alerts reference its `alert.*` keys.
