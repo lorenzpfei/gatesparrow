@@ -76,7 +76,17 @@ struct FlightCandidate: Decodable, Identifiable {
     var ident: String
     var origin: String?
     var destination: String?
+    var originCity: String?
+    var destinationCity: String?
+    var originTimeZone: String?
+    var destinationTimeZone: String?
     var scheduledOut: Date?
+    var scheduledIn: Date?
 
     var id: String { faFlightId }
+}
+
+struct FlightLookup: Decodable {
+    var candidates: [FlightCandidate]
+    var searchableAt: Date?
 }

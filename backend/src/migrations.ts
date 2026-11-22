@@ -89,4 +89,14 @@ create table scheduler_lock (
 insert into scheduler_lock (id) values (1);
 `,
   },
+  {
+    name: "003_lookup_cache",
+    sql: `
+create table lookup_cache (
+  fa_flight_id text primary key,
+  payload jsonb not null,
+  cached_at timestamptz not null default now()
+);
+`,
+  },
 ];

@@ -40,8 +40,13 @@ struct APIClient {
         return decoder
     }()
 
-    private func send(_ method: String, _ path: String, body: [String: String]? = nil) async throws -> (Data, Int) {
-        var request = URLRequest(url: baseURL.appending(path: path))
+    private func send(_ method: String, _ path: String, query: String? = nil, body: [String: String]? = nil) async throws -> (Data, Int) {
+        var url = baseURL.appending(path: path)
+        if let query, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            components.percentEncodedQuery = query
+            url = components.url ?? url
+        }
+        var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if let body {
@@ -63,6 +68,12 @@ struct APIClient {
 
     func flight(id: Int) async throws -> Flight {
         try Self.decoder.decode(Flight.self, from: await send("GET", "flights/\(id)").0)
+    }
+
+    func lookup(ident: String, date: String) async throws -> FlightLookup {
+        var components = URLComponents()
+        components.queryItems = [URLQueryItem(name: "ident", value: ident), URLQueryItem(name: "date", value: date)]
+        return try Self.decoder.decode(FlightLookup.self, from: await send("GET", "flights/lookup", query: components.percentEncodedQuery).0)
     }
 
     func addFlight(ident: String, date: String, faFlightId: String? = nil) async throws -> AddFlightResult {

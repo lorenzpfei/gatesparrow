@@ -155,19 +155,36 @@
         }
       }
     },
-    "add.candidates": {
+    "add.add_anyway": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Several flights match"
+            "value": "Add anyway"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mehrere Flüge passen"
+            "value": "Trotzdem hinzufügen"
+          }
+        }
+      }
+    },
+    "add.airlines": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Airlines"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Airlines"
           }
         }
       }
@@ -195,13 +212,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flight number as printed on the boarding pass, for example LH1234. Use the local departure date."
+            "value": "Flight number such as SN2616, or start typing the airline name. Use the local departure date."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flugnummer wie auf der Bordkarte, zum Beispiel LH1234. Datum ist der lokale Abflugtag."
+            "value": "Flugnummer wie SN2616, oder tippe den Namen der Airline. Datum ist der lokale Abflugtag."
           }
         }
       }
@@ -223,6 +240,40 @@
         }
       }
     },
+    "add.results": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flights found"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gefundene Flüge"
+          }
+        }
+      }
+    },
+    "add.search": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suchen"
+          }
+        }
+      }
+    },
     "add.title": {
       "extractionState": "manual",
       "localizations": {
@@ -236,6 +287,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Flug hinzufügen"
+          }
+        }
+      }
+    },
+    "add.too_early": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flights show up about two days before departure. GateSparrow will find this one automatically then."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flüge erscheinen etwa zwei Tage vor Abflug. GateSparrow findet diesen dann automatisch."
           }
         }
       }

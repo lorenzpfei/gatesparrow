@@ -16,6 +16,8 @@ const tokenMatches = (header: string | undefined, expected: string | undefined):
 const idParam = { type: "object", required: ["id"], properties: { id: { type: "integer" } } } as const;
 const tokenBody = { type: "object", required: ["token"], properties: { token: { type: "string", minLength: 1 } } } as const;
 
+const LOOKUP_CACHE_MINUTES = 15;
+
 const candidate = (f: AeroFlight) => {
   const s = normalize(f);
   return {
@@ -23,9 +25,20 @@ const candidate = (f: AeroFlight) => {
     ident: s.identIata ?? s.ident,
     origin: s.origin?.iata ?? s.origin?.code ?? null,
     destination: s.destination?.iata ?? s.destination?.code ?? null,
+    originCity: s.origin?.city ?? null,
+    destinationCity: s.destination?.city ?? null,
+    originTimeZone: s.origin?.timeZone ?? null,
+    destinationTimeZone: s.destination?.timeZone ?? null,
     scheduledOut: s.scheduledOut,
+    scheduledIn: s.scheduledIn,
   };
 };
+
+const lookupQuery = {
+  type: "object",
+  required: ["ident", "date"],
+  properties: { ident: { type: "string", pattern: "^[A-Za-z0-9]{2,8}$" }, date: { type: "string", format: "date" } },
+} as const;
 
 export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
   const { sql, config } = tracker;
@@ -43,6 +56,25 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
     if (!tokenMatches(request.headers.authorization, config.apiBearerToken)) {
       return reply.code(401).send({ error: "unauthorized" });
     }
+  });
+
+  app.get<{ Querystring: { ident: string; date: string } }>("/flights/lookup", { schema: { querystring: lookupQuery } }, async (request, reply) => {
+    if (!tracker.aero) return reply.code(503).send({ error: "aeroapi_not_configured" });
+    let resolution;
+    try {
+      resolution = await resolveFlight(tracker.aero, request.query.ident.toUpperCase(), request.query.date, Date.now());
+    } catch (error) {
+      if (error instanceof BudgetExhaustedError) return reply.code(503).send({ error: "budget_exhausted" });
+      throw error;
+    }
+    if (resolution.kind === "too_late") return reply.code(422).send({ error: "flight_too_old" });
+    if (resolution.kind === "too_early") return { candidates: [], searchableAt: new Date(resolution.searchableAt).toISOString() };
+    await sql`delete from lookup_cache where cached_at < now() - interval '1 day'`;
+    for (const flight of resolution.flights) {
+      await sql`insert into lookup_cache (fa_flight_id, payload) values (${flight.fa_flight_id}, ${sql.json(flight as never)})
+        on conflict (fa_flight_id) do update set payload = excluded.payload, cached_at = now()`;
+    }
+    return { candidates: resolution.flights.map(candidate), searchableAt: null };
   });
 
   const findFlight = async (id: number) => (await sql<FlightRow[]>`select * from flights where id = ${id}`)[0];
@@ -86,9 +118,14 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       const { date, faFlightId } = request.body;
       const now = Date.now();
 
+      const [cached] = faFlightId
+        ? await sql<{ payload: AeroFlight }[]>`
+            select payload from lookup_cache
+            where fa_flight_id = ${faFlightId} and cached_at > now() - make_interval(mins => ${LOOKUP_CACHE_MINUTES})`
+        : [];
       let resolution;
       try {
-        resolution = await resolveFlight(tracker.aero, ident, date, now);
+        resolution = cached ? { kind: "found" as const, flights: [cached.payload] } : await resolveFlight(tracker.aero, ident, date, now);
       } catch (error) {
         if (error instanceof BudgetExhaustedError) return reply.code(503).send({ error: "budget_exhausted" });
         throw error;
