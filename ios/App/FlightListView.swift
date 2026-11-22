@@ -4,6 +4,7 @@ struct FlightListView: View {
     @Environment(FlightStore.self) private var store
     @State private var isAdding = false
     @State private var isEditingSettings = false
+    @State private var didLoad = false
 
     private var hero: Flight? {
         store.flights.first { !$0.archived && $0.presentation != nil }
@@ -24,7 +25,11 @@ struct FlightListView: View {
                     }
                 }
                 .refreshable { await store.refresh() }
-                .task { await store.refresh() }
+                .task {
+                    guard !didLoad else { return }
+                    didLoad = true
+                    await store.refresh()
+                }
                 .sheet(isPresented: $isAdding) { AddFlightView() }
                 .sheet(isPresented: $isEditingSettings) { SettingsView() }
         }
@@ -39,7 +44,7 @@ struct FlightListView: View {
                 Text("list.setup.description")
             } actions: {
                 Button("settings.title") { isEditingSettings = true }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.prominent)
             }
         } else if store.flights.isEmpty && !store.isLoading {
             ContentUnavailableView {
@@ -48,7 +53,7 @@ struct FlightListView: View {
                 Text(store.errorMessage ?? String(localized: "list.empty.description"))
             } actions: {
                 Button("add.title") { isAdding = true }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.prominent)
             }
         } else {
             List {

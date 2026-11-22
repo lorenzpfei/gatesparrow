@@ -99,4 +99,10 @@ create table lookup_cache (
 );
 `,
   },
+  {
+    name: "004_arrival_live_activity",
+    sql: `
+alter table flights add column live_activity_arrival_start_sent_at timestamptz;
+`,
+  },
 ];

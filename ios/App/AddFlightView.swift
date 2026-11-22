@@ -174,8 +174,7 @@ private struct CandidateRow: View {
                 ProgressView()
             } else {
                 Button("action.add", action: onAdd)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+                    .buttonStyle(.prominent)
             }
         }
         .padding(.vertical, 2)

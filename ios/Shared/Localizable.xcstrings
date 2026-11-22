@@ -580,6 +580,40 @@
         }
       }
     },
+    "alert.live_activity_landing.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrival gate and baggage belt now update on your lock screen."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ankunftsgate und Gepäckband erscheinen jetzt auf dem Sperrbildschirm."
+          }
+        }
+      }
+    },
+    "alert.live_activity_landing.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ lands soon"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ landet bald"
+          }
+        }
+      }
+    },
     "alert.live_activity_started.body": {
       "extractionState": "manual",
       "localizations": {

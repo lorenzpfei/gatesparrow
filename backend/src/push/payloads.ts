@@ -11,7 +11,7 @@ const localizedAlert = (alert: Alert) => ({
 
 const seconds = (ms: number) => Math.floor(ms / 1000);
 
-export function startPayload(timestamp: number, attributes: ActivityAttributes, state: ContentState, staleAtMs: number) {
+export function startPayload(timestamp: number, attributes: ActivityAttributes, state: ContentState, staleAtMs: number, alertKey: string) {
   return {
     aps: {
       timestamp,
@@ -19,7 +19,7 @@ export function startPayload(timestamp: number, attributes: ActivityAttributes, 
       "content-state": state,
       "attributes-type": "FlightActivityAttributes",
       attributes,
-      alert: localizedAlert({ key: "alert.live_activity_started", args: [attributes.ident] }),
+      alert: localizedAlert({ key: alertKey, args: [attributes.ident] }),
       "stale-date": seconds(staleAtMs),
     },
   };

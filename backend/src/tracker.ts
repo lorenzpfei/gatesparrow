@@ -4,7 +4,7 @@ import type { Config } from "./config.ts";
 import { AeroApi, BudgetExhaustedError, monthSpendUsd, budgetLevel } from "./aeroapi.ts";
 import { Apns, isDeadToken, type PushRequest } from "./push/apns.ts";
 import { endPayload, notificationPayload, startPayload, updatePayload } from "./push/payloads.ts";
-import { normalize, delayMinutes, expectedOutMs, type AeroFlight, type FlightSnapshot } from "./domain/snapshot.ts";
+import { normalize, delayMinutes, expectedOutMs, isoToMs, type AeroFlight, type FlightSnapshot } from "./domain/snapshot.ts";
 import { deriveState, isTerminal, type FlightState } from "./domain/state.ts";
 import { nextPollAt, pollInterval, shouldPollInbound, POLL_INTERVALS, type BudgetLevel } from "./domain/pollingPlan.ts";
 import { predictedDelayMinutes } from "./domain/inbound.ts";
@@ -24,6 +24,7 @@ export type FlightRow = {
   alerted_delay_minutes: number;
   predicted_delay_minutes: number | null;
   live_activity_start_sent_at: Date | null;
+  live_activity_arrival_start_sent_at: Date | null;
 };
 
 type ActivityRow = {
@@ -32,9 +33,12 @@ type ActivityRow = {
   push_token: string;
   last_content_state: ContentState | null;
   last_push_timestamp: string;
+  started_at: Date;
 };
 
 const MINUTE = 60_000;
+const ACTIVITY_MAX_AGE_MS = 450 * MINUTE;
+const ARRIVAL_START_BEFORE_LANDING_MS = 45 * MINUTE;
 
 export class Tracker {
   readonly sql: Sql;
@@ -163,23 +167,34 @@ export class Tracker {
   }
 
   async maybeStartLiveActivity(flight: FlightRow, observation: Observation, now: number): Promise<void> {
-    if (flight.live_activity_start_sent_at || !this.apns) return;
-    const out = expectedOutMs(observation.snapshot);
-    if (out === null || now < out - this.config.liveActivityStartHoursBefore * 60 * MINUTE) return;
+    if (!this.apns) return;
+    const s = observation.snapshot;
+    const landing = isoToMs(s.estimatedOn) ?? isoToMs(s.scheduledOn);
+    const arrival = s.actualOn !== null || (s.actualOff !== null && landing !== null && now >= landing - ARRIVAL_START_BEFORE_LANDING_MS);
+    if (arrival ? flight.live_activity_arrival_start_sent_at : flight.live_activity_start_sent_at) return;
+    if (!arrival) {
+      const out = expectedOutMs(s);
+      if (out === null || now < out - this.config.liveActivityStartHoursBefore * 60 * MINUTE) return;
+    }
+    await this.sql`update live_activities set ended_at = now()
+      where flight_id = ${flight.id} and ended_at is null and started_at < ${new Date(now - ACTIVITY_MAX_AGE_MS)}`;
     if ((await this.activeActivities(flight.id)).length > 0) return;
     const [device] = await this.sql<{ push_to_start_token: string | null }[]>`select push_to_start_token from devices where id = 1`;
     if (!device?.push_to_start_token) return;
-    await this.startLiveActivity(flight, observation, device.push_to_start_token, now);
+    await this.startLiveActivity(flight, observation, device.push_to_start_token, now, arrival ? "arrival" : "departure");
   }
 
-  async startLiveActivity(flight: FlightRow, observation: Observation, token: string, now: number): Promise<void> {
+  async startLiveActivity(flight: FlightRow, observation: Observation, token: string, now: number, phase: "departure" | "arrival" = "departure"): Promise<void> {
     if (!this.apns) throw new Error("APNs is not configured");
     const state = await this.contentState(flight, observation, now);
     const interval = pollInterval(observation.snapshot, observation.state, now, "ok") ?? POLL_INTERVALS.finalHour;
-    const payload = startPayload(Math.floor(now / 1000), buildAttributes(flight.id, observation.snapshot), state, now + 2 * interval);
+    const alertKey = phase === "arrival" ? "alert.live_activity_landing" : "alert.live_activity_started";
+    const payload = startPayload(Math.floor(now / 1000), buildAttributes(flight.id, observation.snapshot), state, now + 2 * interval, alertKey);
     const result = await this.apns.send({ token, pushType: "liveactivity", priority: 10, payload });
-    this.log.info({ flightId: flight.id, status: result.status, reason: result.reason }, "push-to-start sent");
-    if (result.status === 200) {
+    this.log.info({ flightId: flight.id, phase, status: result.status, reason: result.reason }, "push-to-start sent");
+    if (result.status === 200 && phase === "arrival") {
+      await this.sql`update flights set live_activity_arrival_start_sent_at = now() where id = ${flight.id}`;
+    } else if (result.status === 200) {
       await this.sql`update flights set live_activity_start_sent_at = now() where id = ${flight.id}`;
     } else if (isDeadToken(result)) {
       await this.sql`update devices set push_to_start_token = null where id = 1`;
@@ -205,7 +220,7 @@ export class Tracker {
 
   async activeActivities(flightId: number): Promise<ActivityRow[]> {
     return this.sql<ActivityRow[]>`
-      select id, activity_id, push_token, last_content_state, last_push_timestamp from live_activities
+      select id, activity_id, push_token, last_content_state, last_push_timestamp, started_at from live_activities
       where flight_id = ${flightId} and ended_at is null and push_token is not null`;
   }
 

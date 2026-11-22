@@ -43,6 +43,9 @@ final class FlightStore {
     }
 
     func delete(_ flight: Flight) async {
+        for activity in Activity<FlightActivityAttributes>.activities where activity.attributes.flightId == flight.id {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
         do {
             try await client?.deleteFlight(id: flight.id)
             flights.removeAll { $0.id == flight.id }
