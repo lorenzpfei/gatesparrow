@@ -9,4 +9,7 @@ if (applied.length > 0) tracker.log.info({ applied }, "migrations applied");
 
 const app = Fastify({ loggerInstance: tracker.log });
 registerRoutes(app, tracker);
-await app.listen({ host: "0.0.0.0", port: tracker.config.port });
+app.listen({ host: "0.0.0.0", port: tracker.config.port }).catch((error: unknown) => {
+  tracker.log.fatal({ err: error }, "server failed to start");
+  process.exit(1);
+});
