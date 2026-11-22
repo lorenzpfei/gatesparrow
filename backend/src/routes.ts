@@ -1,11 +1,13 @@
 import { timingSafeEqual } from "node:crypto";
-import Fastify, { type FastifyInstance } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { resolveFlight, type FlightRow, type Tracker } from "./tracker.ts";
 import { BudgetExhaustedError } from "./aeroapi.ts";
 import { buildAttributes } from "./domain/contentState.ts";
+import { invalidateSchedule, tick } from "./scheduler.ts";
 import { normalize, type AeroFlight } from "./domain/snapshot.ts";
 
-const tokenMatches = (header: string | undefined, expected: string): boolean => {
+const tokenMatches = (header: string | undefined, expected: string | undefined): boolean => {
+  if (!expected) return false;
   const given = Buffer.from(header ?? "");
   const wanted = Buffer.from(`Bearer ${expected}`);
   return given.length === wanted.length && timingSafeEqual(given, wanted);
@@ -25,14 +27,19 @@ const candidate = (f: AeroFlight) => {
   };
 };
 
-export function buildServer(tracker: Tracker): FastifyInstance {
+export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
   const { sql, config } = tracker;
-  const app = Fastify({ loggerInstance: tracker.log });
 
   app.get("/health", async () => ({ ok: true }));
 
+  app.get("/internal/tick", async (request, reply) => {
+    if (!tokenMatches(request.headers.authorization, config.cronSecret)) return reply.code(401).send({ error: "unauthorized" });
+    if (!tracker.aero) return reply.code(503).send({ error: "aeroapi_not_configured" });
+    return tick(tracker);
+  });
+
   app.addHook("onRequest", async (request, reply) => {
-    if (request.url === "/health") return;
+    if (request.url === "/health" || request.url === "/internal/tick") return;
     if (!tokenMatches(request.headers.authorization, config.apiBearerToken)) {
       return reply.code(401).send({ error: "unauthorized" });
     }
@@ -102,6 +109,7 @@ export function buildServer(tracker: Tracker): FastifyInstance {
         values (${ident}, ${date}, ${raw?.fa_flight_id ?? null}, ${new Date(resolution.kind === "too_early" ? resolution.searchableAt : now)})
         returning *`;
       if (raw) await tracker.ingest(flight!, raw, null, now);
+      await invalidateSchedule();
       return reply.code(201).send(await present((await findFlight(flight!.id))!));
     },
   );
@@ -127,6 +135,7 @@ export function buildServer(tracker: Tracker): FastifyInstance {
     if (!flight) return reply.code(404).send({ error: "not_found" });
     await tracker.endLiveActivities(flight, Date.now());
     await sql`delete from flights where id = ${flight.id}`;
+    await invalidateSchedule();
     return reply.code(204).send();
   });
 
@@ -172,5 +181,4 @@ export function buildServer(tracker: Tracker): FastifyInstance {
     return { ok: true };
   });
 
-  return app;
 }

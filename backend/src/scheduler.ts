@@ -1,46 +1,77 @@
+import { getCache } from "@vercel/functions";
 import type { Tracker, FlightRow } from "./tracker.ts";
 
-const TICK_MS = 15_000;
+const LOCK_SECONDS = 280;
+const WORK_BUDGET_MS = 200_000;
 const ERROR_RETRY_MS = 5 * 60_000;
+const MAX_GATE_TTL_SECONDS = 6 * 3600;
+const GATE_KEY = "next-due-at";
 
-export function startScheduler(tracker: Tracker): () => void {
-  let stopped = false;
-  let timer: NodeJS.Timeout | undefined;
+const cache = () => getCache({ namespace: "gatesparrow" });
 
-  const tick = async () => {
-    try {
-      await runDuePolls(tracker);
-    } catch (error) {
-      tracker.log.error({ err: error }, "scheduler tick failed");
-    }
-    if (!stopped) timer = setTimeout(tick, TICK_MS);
-  };
-  timer = setTimeout(tick, 1_000);
-
-  return () => {
-    stopped = true;
-    clearTimeout(timer);
-  };
+async function nothingDueYet(now: number): Promise<boolean> {
+  try {
+    const nextDueAt = await cache().get(GATE_KEY);
+    return typeof nextDueAt === "number" && nextDueAt > now;
+  } catch {
+    return false;
+  }
 }
 
-export async function runDuePolls(tracker: Tracker): Promise<void> {
-  const { sql } = tracker;
-  const { level } = await tracker.budget();
-  if (level === "exhausted") {
-    await tracker.notifyBudgetExhausted();
-    return;
-  }
-  await sql`update flights set next_poll_at = now() where not archived and not replay and next_poll_at is null`;
+async function rememberNextDue(nextDueAt: number | null, now: number): Promise<void> {
+  const value = nextDueAt ?? now + MAX_GATE_TTL_SECONDS * 1000;
+  const ttl = Math.min(MAX_GATE_TTL_SECONDS, Math.max(60, Math.floor((value - now) / 1000)));
+  try {
+    await cache().set(GATE_KEY, value, { ttl });
+  } catch {}
+}
 
-  const due = await sql<FlightRow[]>`
-    select * from flights where not archived and not replay and next_poll_at <= now()
-    order by next_poll_at limit 5`;
-  for (const flight of due) {
-    try {
-      await tracker.poll(flight, Date.now());
-    } catch (error) {
-      tracker.log.error({ err: error, flightId: flight.id }, "poll failed");
-      await sql`update flights set next_poll_at = ${new Date(Date.now() + ERROR_RETRY_MS)} where id = ${flight.id}`;
+export async function invalidateSchedule(): Promise<void> {
+  try {
+    await cache().delete(GATE_KEY);
+  } catch {}
+}
+
+export type TickResult = { status: "idle" | "locked" | "budget_exhausted" | "done"; polled: number };
+
+export async function tick(tracker: Tracker, startedAt = Date.now()): Promise<TickResult> {
+  if (await nothingDueYet(startedAt)) return { status: "idle", polled: 0 };
+  const { sql } = tracker;
+
+  const [lock] = await sql`
+    update scheduler_lock set locked_until = now() + make_interval(secs => ${LOCK_SECONDS})
+    where id = 1 and locked_until < now() returning id`;
+  if (!lock) return { status: "locked", polled: 0 };
+
+  try {
+    const { level } = await tracker.budget();
+    if (level === "exhausted") {
+      await tracker.notifyBudgetExhausted();
+      await rememberNextDue(null, Date.now());
+      return { status: "budget_exhausted", polled: 0 };
     }
+    await sql`update flights set next_poll_at = now() where not archived and not replay and next_poll_at is null`;
+
+    let polled = 0;
+    while (Date.now() - startedAt < WORK_BUDGET_MS) {
+      const [flight] = await sql<FlightRow[]>`
+        select * from flights where not archived and not replay and next_poll_at <= now()
+        order by next_poll_at limit 1`;
+      if (!flight) break;
+      polled++;
+      try {
+        await tracker.poll(flight, Date.now());
+      } catch (error) {
+        tracker.log.error({ err: error, flightId: flight.id }, "poll failed");
+        await sql`update flights set next_poll_at = ${new Date(Date.now() + ERROR_RETRY_MS)} where id = ${flight.id}`;
+      }
+    }
+
+    const [next] = await sql<{ at: Date | null }[]>`
+      select min(next_poll_at) as at from flights where not archived and not replay`;
+    await rememberNextDue(next?.at ? next.at.getTime() : null, Date.now());
+    return { status: "done", polled };
+  } finally {
+    await sql`update scheduler_lock set locked_until = 'epoch' where id = 1`;
   }
 }

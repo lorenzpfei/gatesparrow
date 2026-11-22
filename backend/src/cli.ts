@@ -1,12 +1,14 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { createTracker } from "./app.ts";
+import { createTracker } from "./bootstrap.ts";
+import { tick } from "./scheduler.ts";
 import { migrate } from "./db.ts";
 import { loadScenario, replay, type Scenario } from "./replay.ts";
 import type { FlightRow } from "./tracker.ts";
 
 const USAGE = `usage:
   cli migrate
+  cli tick
   cli send-test-push <flightId> [--start]
   cli replay <scenario.json> [--interval <seconds>]
   cli usage
@@ -69,6 +71,9 @@ try {
   switch (command) {
     case "migrate":
       print(`applied: ${(await migrate(tracker.sql)).join(", ") || "nothing"}`);
+      break;
+    case "tick":
+      print(JSON.stringify(await tick(tracker)));
       break;
     case "send-test-push":
       await sendTestPush(Number(args[0]), values.start);

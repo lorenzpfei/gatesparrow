@@ -1,3 +1,7 @@
+export const migrations: { name: string; sql: string }[] = [
+  {
+    name: "001_init",
+    sql: `
 create table flights (
   id bigserial primary key,
   ident text not null,
@@ -72,3 +76,17 @@ create table notifications_sent (
   key text primary key,
   sent_at timestamptz not null default now()
 );
+`,
+  },
+  {
+    name: "002_scheduler_lock",
+    sql: `
+create table scheduler_lock (
+  id integer primary key default 1 check (id = 1),
+  locked_until timestamptz not null default 'epoch'
+);
+
+insert into scheduler_lock (id) values (1);
+`,
+  },
+];

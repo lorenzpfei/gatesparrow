@@ -23,6 +23,7 @@ const HOSTS = {
   production: "https://api.push.apple.com",
 };
 const TOKEN_TTL_MS = 50 * 60_000;
+const REQUEST_TIMEOUT_MS = 10_000;
 
 const base64url = (input: string | Buffer) => Buffer.from(input).toString("base64url");
 
@@ -71,6 +72,11 @@ export class Apns {
         resolve({ status, reason });
       });
       stream.on("error", reject);
+      stream.setTimeout(REQUEST_TIMEOUT_MS, () => {
+        stream.close(http2.constants.NGHTTP2_CANCEL);
+        this.close();
+        reject(new Error("APNs request timed out"));
+      });
       stream.end(body);
     });
   }

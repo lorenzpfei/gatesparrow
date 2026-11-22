@@ -6,7 +6,7 @@ import type { BudgetLevel } from "./domain/pollingPlan.ts";
 const BASE_URL = "https://aeroapi.flightaware.com/aeroapi";
 export const COST_PER_RESULT_SET_USD = 0.005;
 const MIN_GAP_MS = 6_500;
-const RETRY_DELAYS_MS = [15_000, 30_000, 60_000, 120_000];
+const RETRY_DELAYS_MS = [10_000, 30_000];
 
 export class BudgetExhaustedError extends Error {
   constructor() {
@@ -31,7 +31,6 @@ type FlightsResponse = { flights: AeroFlight[]; num_pages?: number };
 
 export class AeroApi {
   private chain: Promise<unknown> = Promise.resolve();
-  private lastRequestAt = 0;
 
   private readonly sql: Sql;
   private readonly apiKey: string;
@@ -67,9 +66,9 @@ export class AeroApi {
   private async request<T>(path: string, endpoint: string): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       if ((await this.budgetLevel()) === "exhausted") throw new BudgetExhaustedError();
-      const wait = this.lastRequestAt + MIN_GAP_MS - Date.now();
+      const [last] = await this.sql<{ at: Date | null }[]>`select max(called_at) as at from api_usage`;
+      const wait = (last?.at?.getTime() ?? 0) + MIN_GAP_MS - Date.now();
       if (wait > 0) await sleep(wait);
-      this.lastRequestAt = Date.now();
 
       const response = await fetch(BASE_URL + path, { headers: { "x-apikey": this.apiKey, accept: "application/json" } });
       const body = (await response.json().catch(() => null)) as (T & { num_pages?: number }) | null;

@@ -6,4 +6,5 @@ xcuserdata/
 *.xcodeproj/
 build/
 DerivedData/
-secrets/
+.vercel
+.env*.local

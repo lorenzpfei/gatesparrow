@@ -17,7 +17,7 @@ const number = (name: string, fallback: number): number => {
 };
 
 const p8 = (value: string | undefined): string | undefined =>
-  value && !value.includes("BEGIN PRIVATE KEY") ? readFileSync(value, "utf8") : value;
+  value && !value.includes("BEGIN PRIVATE KEY") ? readFileSync(value, "utf8") : value?.replace(/\\n/g, "\n");
 
 export function loadConfig() {
   const apnsEnv = optional("APNS_ENV") ?? "sandbox";
@@ -35,7 +35,7 @@ export function loadConfig() {
     aeroApiMonthlyBudgetUsd: number("AEROAPI_MONTHLY_BUDGET_USD", 5),
     minTurnaroundMinutes: number("MIN_TURNAROUND_MINUTES", 35),
     liveActivityStartHoursBefore: number("LIVE_ACTIVITY_START_HOURS_BEFORE", 4),
-    schedulerEnabled: optional("SCHEDULER_ENABLED") !== "false",
+    cronSecret: optional("CRON_SECRET"),
     apns:
       keyId && teamId && bundleId && privateKey
         ? { keyId, teamId, bundleId, privateKey, environment: apnsEnv as "sandbox" | "production" }
