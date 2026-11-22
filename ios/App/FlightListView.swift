@@ -59,15 +59,8 @@ struct FlightListView: View {
                 if let hero, let presentation = hero.presentation {
                     Section {
                         NavigationLink(value: hero.id) {
-                            VStack(alignment: .leading, spacing: 10) {
-                                FlightCard(flight: presentation)
-                                if hero.liveActivityActive {
-                                    Label("list.live_activity_running", systemImage: "dot.radiowaves.left.and.right")
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(Palette.positive)
-                                }
-                            }
-                            .padding(.vertical, 6)
+                            FlightCard(flight: presentation)
+                                .padding(.vertical, 6)
                         }
                         .deleteSwipe(hero, store: store)
                     }

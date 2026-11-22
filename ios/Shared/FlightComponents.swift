@@ -106,21 +106,24 @@ struct CountdownText: View {
     let target: Date
     var fontSize: CGFloat = 17
 
+    private static func format() -> Date.ComponentsFormatStyle {
+        Date.ComponentsFormatStyle(style: .narrow, locale: Locale(identifier: "en"), fields: [.hour, .minute])
+    }
+
     private var width: CGFloat {
-        let remaining = target.timeIntervalSinceNow
-        let characters: CGFloat = remaining < 3600 ? 3 : remaining < 36000 ? 6 : 7
-        return ceil(characters * fontSize * 0.64)
+        let now = Date.now
+        let current = Self.format().format(now..<max(now, target))
+        let base = UIFont.systemFont(ofSize: fontSize, weight: .bold)
+        let font = base.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: fontSize) } ?? base
+        return ceil((current as NSString).size(withAttributes: [.font: font]).width * 1.08) + 2
     }
 
     var body: some View {
-        Text(
-            TimeDataSource<Range<Date>>.dateRange(endingAt: target),
-            format: Date.ComponentsFormatStyle(style: .narrow, locale: Locale(identifier: "en"), fields: [.hour, .minute])
-        )
-        .font(.system(size: fontSize, weight: .bold, design: .rounded))
-        .monospacedDigit()
-        .lineLimit(1)
-        .frame(width: width, alignment: .leading)
+        Text(TimeDataSource<Range<Date>>.dateRange(endingAt: target), format: Self.format())
+            .font(.system(size: fontSize, weight: .bold, design: .rounded))
+            .monospacedDigit()
+            .lineLimit(1)
+            .frame(width: width, alignment: .leading)
     }
 }
 
