@@ -1,0 +1,87 @@
+import { isoToMs, type FlightSnapshot } from "./snapshot.ts";
+import type { Observation } from "./diff.ts";
+
+export type ContentState = {
+  status: string;
+  gateOrigin: string | null;
+  gateOriginChanged: boolean;
+  terminalOrigin: string | null;
+  gateDestination: string | null;
+  terminalDestination: string | null;
+  baggageClaim: string | null;
+  scheduledOut: number | null;
+  estimatedOut: number | null;
+  actualOut: number | null;
+  actualOff: number | null;
+  estimatedOn: number | null;
+  scheduledIn: number | null;
+  estimatedIn: number | null;
+  actualIn: number | null;
+  delayMinutes: number;
+  predictedDelayMinutes: number | null;
+  progress: number | null;
+};
+
+export type ActivityAttributes = {
+  ident: string;
+  originIata: string;
+  destinationIata: string;
+  originTimeZone: string;
+  destinationTimeZone: string;
+  flightId: number;
+};
+
+const unixSeconds = (iso: string | null): number | null => {
+  const value = isoToMs(iso);
+  return value === null ? null : Math.floor(value / 1000);
+};
+
+export function flightProgress(s: FlightSnapshot, now: number): number | null {
+  const off = isoToMs(s.actualOff);
+  if (off === null) return null;
+  if (s.actualOn) return 1;
+  const on = isoToMs(s.estimatedOn) ?? isoToMs(s.scheduledOn);
+  if (on === null || on <= off) return null;
+  return Math.round(Math.min(1, Math.max(0, (now - off) / (on - off))) * 100) / 100;
+}
+
+export function buildContentState(o: Observation, gateOriginChanged: boolean, now: number): ContentState {
+  const s = o.snapshot;
+  return {
+    status: o.state,
+    gateOrigin: s.gateOrigin,
+    gateOriginChanged,
+    terminalOrigin: s.terminalOrigin,
+    gateDestination: s.gateDestination,
+    terminalDestination: s.terminalDestination,
+    baggageClaim: s.baggageClaim,
+    scheduledOut: unixSeconds(s.scheduledOut),
+    estimatedOut: unixSeconds(s.estimatedOut),
+    actualOut: unixSeconds(s.actualOut),
+    actualOff: unixSeconds(s.actualOff),
+    estimatedOn: unixSeconds(s.estimatedOn),
+    scheduledIn: unixSeconds(s.scheduledIn),
+    estimatedIn: unixSeconds(s.estimatedIn),
+    actualIn: unixSeconds(s.actualIn),
+    delayMinutes: o.delayMinutes,
+    predictedDelayMinutes: o.predictedDelayMinutes,
+    progress: flightProgress(s, now),
+  };
+}
+
+export function buildAttributes(flightId: number, s: FlightSnapshot): ActivityAttributes {
+  const code = (a: FlightSnapshot["origin"]) => a?.iata ?? a?.code ?? "???";
+  return {
+    ident: s.identIata ?? s.ident,
+    originIata: code(s.origin),
+    destinationIata: code(s.destination),
+    originTimeZone: s.origin?.timeZone ?? "UTC",
+    destinationTimeZone: s.destination?.timeZone ?? "UTC",
+    flightId,
+  };
+}
+
+export function sameDisplay(a: ContentState | null, b: ContentState): boolean {
+  if (!a) return false;
+  return (Object.keys(b) as (keyof ContentState)[]).every((key) => key === "progress" || a[key] === b[key]);
+}

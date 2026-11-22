@@ -1,0 +1,32 @@
+import ActivityKit
+import Foundation
+
+struct FlightActivityAttributes: ActivityAttributes {
+    struct ContentState: Codable, Hashable {
+        var status: String
+        var gateOrigin: String?
+        var gateOriginChanged: Bool
+        var terminalOrigin: String?
+        var gateDestination: String?
+        var terminalDestination: String?
+        var baggageClaim: String?
+        var scheduledOut: Int?
+        var estimatedOut: Int?
+        var actualOut: Int?
+        var actualOff: Int?
+        var estimatedOn: Int?
+        var scheduledIn: Int?
+        var estimatedIn: Int?
+        var actualIn: Int?
+        var delayMinutes: Int
+        var predictedDelayMinutes: Int?
+        var progress: Double?
+    }
+
+    var ident: String
+    var originIata: String
+    var destinationIata: String
+    var originTimeZone: String
+    var destinationTimeZone: String
+    var flightId: Int
+}

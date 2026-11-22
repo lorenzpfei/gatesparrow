@@ -1,0 +1,74 @@
+create table flights (
+  id bigserial primary key,
+  ident text not null,
+  flight_date date not null,
+  fa_flight_id text unique,
+  inbound_fa_flight_id text,
+  state text not null default 'scheduled',
+  next_poll_at timestamptz,
+  archived boolean not null default false,
+  replay boolean not null default false,
+  alerted_delay_minutes integer not null default 0,
+  predicted_delay_minutes integer,
+  live_activity_start_sent_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index flights_due_idx on flights (next_poll_at) where not archived;
+
+create table flight_snapshots (
+  id bigserial primary key,
+  flight_id bigint not null references flights (id) on delete cascade,
+  kind text not null check (kind in ('flight', 'inbound')),
+  fetched_at timestamptz not null default now(),
+  payload jsonb not null,
+  normalized jsonb not null
+);
+
+create index flight_snapshots_latest_idx on flight_snapshots (flight_id, kind, fetched_at desc);
+
+create table flight_events (
+  id bigserial primary key,
+  flight_id bigint not null references flights (id) on delete cascade,
+  type text not null,
+  old_value jsonb,
+  new_value jsonb,
+  alert boolean not null default false,
+  pushed boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create index flight_events_flight_idx on flight_events (flight_id, created_at desc);
+
+create table devices (
+  id integer primary key default 1 check (id = 1),
+  push_to_start_token text,
+  device_token text,
+  updated_at timestamptz not null default now()
+);
+
+create table live_activities (
+  id bigserial primary key,
+  flight_id bigint not null references flights (id) on delete cascade,
+  activity_id text not null unique,
+  push_token text,
+  last_content_state jsonb,
+  last_push_timestamp bigint not null default 0,
+  started_at timestamptz not null default now(),
+  ended_at timestamptz
+);
+
+create table api_usage (
+  id bigserial primary key,
+  endpoint text not null,
+  status integer,
+  cost_usd numeric(10, 4) not null default 0,
+  called_at timestamptz not null default now()
+);
+
+create index api_usage_called_at_idx on api_usage (called_at);
+
+create table notifications_sent (
+  key text primary key,
+  sent_at timestamptz not null default now()
+);

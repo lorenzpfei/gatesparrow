@@ -1,0 +1,176 @@
+import { timingSafeEqual } from "node:crypto";
+import Fastify, { type FastifyInstance } from "fastify";
+import { resolveFlight, type FlightRow, type Tracker } from "./tracker.ts";
+import { BudgetExhaustedError } from "./aeroapi.ts";
+import { buildAttributes } from "./domain/contentState.ts";
+import { normalize, type AeroFlight } from "./domain/snapshot.ts";
+
+const tokenMatches = (header: string | undefined, expected: string): boolean => {
+  const given = Buffer.from(header ?? "");
+  const wanted = Buffer.from(`Bearer ${expected}`);
+  return given.length === wanted.length && timingSafeEqual(given, wanted);
+};
+
+const idParam = { type: "object", required: ["id"], properties: { id: { type: "integer" } } } as const;
+const tokenBody = { type: "object", required: ["token"], properties: { token: { type: "string", minLength: 1 } } } as const;
+
+const candidate = (f: AeroFlight) => {
+  const s = normalize(f);
+  return {
+    faFlightId: s.faFlightId,
+    ident: s.identIata ?? s.ident,
+    origin: s.origin?.iata ?? s.origin?.code ?? null,
+    destination: s.destination?.iata ?? s.destination?.code ?? null,
+    scheduledOut: s.scheduledOut,
+  };
+};
+
+export function buildServer(tracker: Tracker): FastifyInstance {
+  const { sql, config } = tracker;
+  const app = Fastify({ loggerInstance: tracker.log });
+
+  app.get("/health", async () => ({ ok: true }));
+
+  app.addHook("onRequest", async (request, reply) => {
+    if (request.url === "/health") return;
+    if (!tokenMatches(request.headers.authorization, config.apiBearerToken)) {
+      return reply.code(401).send({ error: "unauthorized" });
+    }
+  });
+
+  const findFlight = async (id: number) => (await sql<FlightRow[]>`select * from flights where id = ${id}`)[0];
+
+  const present = async (flight: FlightRow) => {
+    const now = Date.now();
+    const observation = await tracker.observe(flight, now);
+    return {
+      id: flight.id,
+      ident: flight.ident,
+      date: flight.flight_date.toISOString().slice(0, 10),
+      faFlightId: flight.fa_flight_id,
+      state: observation?.state ?? flight.state,
+      archived: flight.archived,
+      nextPollAt: flight.next_poll_at,
+      snapshot: observation?.snapshot ?? null,
+      attributes: observation ? buildAttributes(flight.id, observation.snapshot) : null,
+      contentState: observation ? await tracker.contentState(flight, observation, now) : null,
+      liveActivityActive: (await tracker.activeActivities(flight.id)).length > 0,
+    };
+  };
+
+  app.post<{ Body: { ident: string; date: string; faFlightId?: string } }>(
+    "/flights",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["ident", "date"],
+          properties: {
+            ident: { type: "string", pattern: "^[A-Za-z0-9]{2,8}$" },
+            date: { type: "string", format: "date" },
+            faFlightId: { type: "string" },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      if (!tracker.aero) return reply.code(503).send({ error: "aeroapi_not_configured" });
+      const ident = request.body.ident.toUpperCase();
+      const { date, faFlightId } = request.body;
+      const now = Date.now();
+
+      let resolution;
+      try {
+        resolution = await resolveFlight(tracker.aero, ident, date, now);
+      } catch (error) {
+        if (error instanceof BudgetExhaustedError) return reply.code(503).send({ error: "budget_exhausted" });
+        throw error;
+      }
+      if (resolution.kind === "too_late") return reply.code(422).send({ error: "flight_too_old" });
+
+      const matches = resolution.kind === "found" ? resolution.flights.filter((f) => !faFlightId || f.fa_flight_id === faFlightId) : [];
+      if (matches.length > 1) return reply.code(300).send({ candidates: matches.map(candidate) });
+      if (resolution.kind === "found" && matches.length === 0) return reply.code(404).send({ error: "flight_not_found" });
+
+      const raw = matches[0] ?? null;
+      if (raw) {
+        const [existing] = await sql<FlightRow[]>`select * from flights where fa_flight_id = ${raw.fa_flight_id}`;
+        if (existing) return reply.code(200).send(await present(existing));
+      }
+      const [flight] = await sql<FlightRow[]>`
+        insert into flights (ident, flight_date, fa_flight_id, next_poll_at)
+        values (${ident}, ${date}, ${raw?.fa_flight_id ?? null}, ${new Date(resolution.kind === "too_early" ? resolution.searchableAt : now)})
+        returning *`;
+      if (raw) await tracker.ingest(flight!, raw, null, now);
+      return reply.code(201).send(await present((await findFlight(flight!.id))!));
+    },
+  );
+
+  app.get("/flights", async () => {
+    const flights = await sql<FlightRow[]>`
+      select * from flights where not archived or flight_date >= current_date - 1
+      order by flight_date, id`;
+    return Promise.all(flights.map(present));
+  });
+
+  app.get<{ Params: { id: number } }>("/flights/:id", { schema: { params: idParam } }, async (request, reply) => {
+    const flight = await findFlight(request.params.id);
+    if (!flight) return reply.code(404).send({ error: "not_found" });
+    const events = await sql`
+      select type, old_value as "oldValue", new_value as "newValue", alert, pushed, created_at as "createdAt"
+      from flight_events where flight_id = ${flight.id} order by created_at desc, id desc limit 100`;
+    return { ...(await present(flight)), events };
+  });
+
+  app.delete<{ Params: { id: number } }>("/flights/:id", { schema: { params: idParam } }, async (request, reply) => {
+    const flight = await findFlight(request.params.id);
+    if (!flight) return reply.code(404).send({ error: "not_found" });
+    await tracker.endLiveActivities(flight, Date.now());
+    await sql`delete from flights where id = ${flight.id}`;
+    return reply.code(204).send();
+  });
+
+  app.post<{ Body: { token: string } }>("/devices/push-to-start-token", { schema: { body: tokenBody } }, async (request) => {
+    await sql`insert into devices (id, push_to_start_token) values (1, ${request.body.token})
+      on conflict (id) do update set push_to_start_token = excluded.push_to_start_token, updated_at = now()`;
+    return { ok: true };
+  });
+
+  app.post<{ Body: { token: string } }>("/devices/device-token", { schema: { body: tokenBody } }, async (request) => {
+    await sql`insert into devices (id, device_token) values (1, ${request.body.token})
+      on conflict (id) do update set device_token = excluded.device_token, updated_at = now()`;
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: number }; Body: { activityId: string; pushToken: string } }>(
+    "/flights/:id/live-activity",
+    {
+      schema: {
+        params: idParam,
+        body: {
+          type: "object",
+          required: ["activityId", "pushToken"],
+          properties: { activityId: { type: "string", minLength: 1 }, pushToken: { type: "string", minLength: 1 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const flight = await findFlight(request.params.id);
+      if (!flight) return reply.code(404).send({ error: "not_found" });
+      const { activityId, pushToken } = request.body;
+      await sql`insert into live_activities (flight_id, activity_id, push_token) values (${flight.id}, ${activityId}, ${pushToken})
+        on conflict (activity_id) do update set push_token = excluded.push_token, ended_at = null`;
+      await sql`update flights set live_activity_start_sent_at = coalesce(live_activity_start_sent_at, now()) where id = ${flight.id}`;
+      return { ok: true };
+    },
+  );
+
+  app.post<{ Params: { id: number } }>("/flights/:id/live-activity/end", { schema: { params: idParam } }, async (request, reply) => {
+    const flight = await findFlight(request.params.id);
+    if (!flight) return reply.code(404).send({ error: "not_found" });
+    await sql`update live_activities set ended_at = now() where flight_id = ${flight.id} and ended_at is null`;
+    return { ok: true };
+  });
+
+  return app;
+}

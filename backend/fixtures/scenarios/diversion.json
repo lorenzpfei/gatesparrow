@@ -1,0 +1,53 @@
+{
+  "description": "Synthetic. The flight to Munich is diverted to Nuremberg while airborne and arrives at the gate there.",
+  "frames": [
+    {
+      "at": "2026-06-15T13:30:00Z",
+      "flight": {
+        "ident": "DLH2006",
+        "ident_icao": "DLH2006",
+        "ident_iata": "LH2006",
+        "fa_flight_id": "DLH2006-1781320000-schedule-0004",
+        "registration": "D-AIBC",
+        "aircraft_type": "A319",
+        "inbound_fa_flight_id": null,
+        "diverted": false,
+        "cancelled": false,
+        "origin": { "code": "EDDH", "code_icao": "EDDH", "code_iata": "HAM", "timezone": "Europe/Berlin", "name": "Hamburg", "city": "Hamburg" },
+        "destination": { "code": "EDDM", "code_icao": "EDDM", "code_iata": "MUC", "timezone": "Europe/Berlin", "name": "Munich", "city": "Munich" },
+        "scheduled_out": "2026-06-15T13:00:00Z",
+        "estimated_out": "2026-06-15T13:00:00Z",
+        "actual_out": "2026-06-15T13:03:00Z",
+        "scheduled_off": "2026-06-15T13:15:00Z",
+        "actual_off": "2026-06-15T13:14:00Z",
+        "scheduled_on": "2026-06-15T14:05:00Z",
+        "estimated_on": "2026-06-15T14:04:00Z",
+        "actual_on": null,
+        "scheduled_in": "2026-06-15T14:15:00Z",
+        "estimated_in": "2026-06-15T14:13:00Z",
+        "actual_in": null,
+        "status": "En Route / On Time",
+        "gate_origin": "B5",
+        "terminal_origin": "2",
+        "gate_destination": "G28",
+        "terminal_destination": "2",
+        "baggage_claim": null
+      }
+    },
+    {
+      "at": "2026-06-15T13:50:00Z",
+      "flight": {
+        "diverted": true,
+        "status": "Diverted",
+        "destination": { "code": "EDDN", "code_icao": "EDDN", "code_iata": "NUE", "timezone": "Europe/Berlin", "name": "Nuremberg", "city": "Nuremberg" },
+        "estimated_on": "2026-06-15T14:02:00Z",
+        "estimated_in": "2026-06-15T14:10:00Z",
+        "gate_destination": null,
+        "terminal_destination": null
+      }
+    },
+    { "at": "2026-06-15T14:05:00Z", "flight": { "actual_on": "2026-06-15T14:03:00Z" } },
+    { "at": "2026-06-15T14:12:00Z", "flight": { "actual_in": "2026-06-15T14:11:00Z" } },
+    { "at": "2026-06-15T14:42:00Z", "flight": {} }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "description": "Synthetic. The inbound aircraft leaves Palma late, so the turnaround forecast predicts a delay before the airline publishes one; later the airline confirms a 40 minute delay.",
+  "frames": [
+    {
+      "at": "2026-06-15T03:50:00Z",
+      "flight": {
+        "ident": "DLH1234",
+        "ident_icao": "DLH1234",
+        "ident_iata": "LH1234",
+        "fa_flight_id": "DLH1234-1781320000-schedule-0002",
+        "registration": "D-AIUB",
+        "aircraft_type": "A20N",
+        "inbound_fa_flight_id": "DLH1233-1781300000-schedule-0002",
+        "diverted": false,
+        "cancelled": false,
+        "origin": { "code": "EDDF", "code_icao": "EDDF", "code_iata": "FRA", "timezone": "Europe/Berlin", "name": "Frankfurt Int'l", "city": "Frankfurt am Main" },
+        "destination": { "code": "LEPA", "code_icao": "LEPA", "code_iata": "PMI", "timezone": "Europe/Madrid", "name": "Palma de Mallorca", "city": "Palma De Mallorca" },
+        "scheduled_out": "2026-06-15T08:00:00Z",
+        "estimated_out": "2026-06-15T08:00:00Z",
+        "actual_out": null,
+        "scheduled_off": "2026-06-15T08:15:00Z",
+        "estimated_off": "2026-06-15T08:15:00Z",
+        "actual_off": null,
+        "scheduled_on": "2026-06-15T09:55:00Z",
+        "estimated_on": "2026-06-15T09:55:00Z",
+        "actual_on": null,
+        "scheduled_in": "2026-06-15T10:05:00Z",
+        "estimated_in": "2026-06-15T10:05:00Z",
+        "actual_in": null,
+        "departure_delay": 0,
+        "arrival_delay": 0,
+        "status": "Scheduled",
+        "gate_origin": "B20",
+        "terminal_origin": "1",
+        "gate_destination": null,
+        "terminal_destination": null,
+        "baggage_claim": null
+      },
+      "inbound": {
+        "ident": "DLH1233",
+        "ident_iata": "LH1233",
+        "fa_flight_id": "DLH1233-1781300000-schedule-0002",
+        "diverted": false,
+        "cancelled": false,
+        "origin": { "code": "LEPA", "code_iata": "PMI", "timezone": "Europe/Madrid" },
+        "destination": { "code": "EDDF", "code_iata": "FRA", "timezone": "Europe/Berlin" },
+        "scheduled_out": "2026-06-15T04:30:00Z",
+        "estimated_out": "2026-06-15T04:30:00Z",
+        "actual_out": null,
+        "scheduled_on": "2026-06-15T06:40:00Z",
+        "estimated_on": "2026-06-15T06:40:00Z",
+        "scheduled_in": "2026-06-15T06:50:00Z",
+        "estimated_in": "2026-06-15T06:50:00Z",
+        "actual_in": null,
+        "status": "Scheduled"
+      }
+    },
+    {
+      "at": "2026-06-15T05:30:00Z",
+      "flight": {},
+      "inbound": { "actual_out": "2026-06-15T05:25:00Z", "estimated_on": "2026-06-15T07:30:00Z", "estimated_in": "2026-06-15T07:40:00Z", "status": "En Route / Delayed" }
+    },
+    {
+      "at": "2026-06-15T06:40:00Z",
+      "flight": { "estimated_out": "2026-06-15T08:40:00Z", "estimated_off": "2026-06-15T08:55:00Z", "estimated_on": "2026-06-15T10:35:00Z", "estimated_in": "2026-06-15T10:45:00Z", "departure_delay": 2400, "arrival_delay": 2400, "status": "Scheduled / Delayed" },
+      "inbound": { "actual_on": "2026-06-15T07:28:00Z", "estimated_in": "2026-06-15T07:37:00Z" }
+    },
+    {
+      "at": "2026-06-15T07:40:00Z",
+      "flight": {},
+      "inbound": { "actual_in": "2026-06-15T07:36:00Z", "status": "Arrived / Gate Arrival" }
+    },
+    { "at": "2026-06-15T08:42:00Z", "flight": { "actual_out": "2026-06-15T08:41:00Z", "estimated_out": "2026-06-15T08:41:00Z", "departure_delay": 2460, "status": "Taxiing / Left Gate" } }
+  ]
+}

@@ -1,0 +1,312 @@
+import type { FastifyBaseLogger } from "fastify";
+import type { Sql } from "./db.ts";
+import type { Config } from "./config.ts";
+import { AeroApi, BudgetExhaustedError, monthSpendUsd, budgetLevel } from "./aeroapi.ts";
+import { Apns, isDeadToken, type PushRequest } from "./push/apns.ts";
+import { endPayload, notificationPayload, startPayload, updatePayload } from "./push/payloads.ts";
+import { normalize, delayMinutes, expectedOutMs, type AeroFlight, type FlightSnapshot } from "./domain/snapshot.ts";
+import { deriveState, isTerminal, type FlightState } from "./domain/state.ts";
+import { nextPollAt, pollInterval, shouldPollInbound, POLL_INTERVALS, type BudgetLevel } from "./domain/pollingPlan.ts";
+import { predictedDelayMinutes } from "./domain/inbound.ts";
+import { alertFor, diff, type Alert, type Observation } from "./domain/diff.ts";
+import { buildAttributes, buildContentState, sameDisplay, type ContentState } from "./domain/contentState.ts";
+
+export type FlightRow = {
+  id: number;
+  ident: string;
+  flight_date: Date;
+  fa_flight_id: string | null;
+  inbound_fa_flight_id: string | null;
+  state: FlightState;
+  next_poll_at: Date | null;
+  archived: boolean;
+  replay: boolean;
+  alerted_delay_minutes: number;
+  predicted_delay_minutes: number | null;
+  live_activity_start_sent_at: Date | null;
+};
+
+type ActivityRow = {
+  id: number;
+  activity_id: string;
+  push_token: string;
+  last_content_state: ContentState | null;
+  last_push_timestamp: string;
+};
+
+const MINUTE = 60_000;
+
+export class Tracker {
+  readonly sql: Sql;
+  readonly config: Config;
+  readonly aero: AeroApi | null;
+  readonly apns: Apns | null;
+  readonly log: FastifyBaseLogger;
+
+  constructor(sql: Sql, config: Config, aero: AeroApi | null, apns: Apns | null, log: FastifyBaseLogger) {
+    this.sql = sql;
+    this.config = config;
+    this.aero = aero;
+    this.apns = apns;
+    this.log = log;
+  }
+
+  async budget(): Promise<{ level: BudgetLevel; spentUsd: number }> {
+    const spentUsd = await monthSpendUsd(this.sql);
+    return { level: budgetLevel(spentUsd, this.config.aeroApiMonthlyBudgetUsd), spentUsd };
+  }
+
+  async latestSnapshot(flightId: number, kind: "flight" | "inbound"): Promise<FlightSnapshot | null> {
+    const [row] = await this.sql<{ normalized: FlightSnapshot }[]>`
+      select normalized from flight_snapshots where flight_id = ${flightId} and kind = ${kind}
+      order by fetched_at desc, id desc limit 1`;
+    return row?.normalized ?? null;
+  }
+
+  async observe(flight: FlightRow, now: number): Promise<Observation | null> {
+    const snapshot = await this.latestSnapshot(flight.id, "flight");
+    if (!snapshot) return null;
+    const inbound = await this.latestSnapshot(flight.id, "inbound");
+    return {
+      snapshot,
+      state: deriveState(snapshot, now),
+      delayMinutes: delayMinutes(snapshot),
+      predictedDelayMinutes: predictedDelayMinutes(snapshot, inbound, this.config.minTurnaroundMinutes),
+    };
+  }
+
+  async contentState(flight: FlightRow, observation: Observation, now: number): Promise<ContentState> {
+    const [changed] = await this.sql`
+      select 1 from flight_events where flight_id = ${flight.id} and type = 'gate_origin_changed' and old_value <> 'null'::jsonb limit 1`;
+    return buildContentState(observation, changed !== undefined, now);
+  }
+
+  async ingest(flight: FlightRow, raw: AeroFlight, inboundRaw: AeroFlight | null, now: number): Promise<void> {
+    const snapshot = normalize(raw);
+    const previousSnapshot = await this.latestSnapshot(flight.id, "flight");
+    const inbound = inboundRaw ? normalize(inboundRaw) : await this.latestSnapshot(flight.id, "inbound");
+
+    const next: Observation = {
+      snapshot,
+      state: deriveState(snapshot, now),
+      delayMinutes: delayMinutes(snapshot),
+      predictedDelayMinutes: predictedDelayMinutes(snapshot, inbound, this.config.minTurnaroundMinutes),
+    };
+    const previous: Observation | null = previousSnapshot && {
+      snapshot: previousSnapshot,
+      state: flight.state,
+      delayMinutes: delayMinutes(previousSnapshot),
+      predictedDelayMinutes: flight.predicted_delay_minutes,
+    };
+
+    const events = diff(previous, next);
+    const { alert, alertedEvents, alertedDelayMinutes } = previous
+      ? alertFor(events, next, flight.alerted_delay_minutes)
+      : { alert: null, alertedEvents: [], alertedDelayMinutes: next.delayMinutes };
+
+    const { level } = await this.budget();
+    const pollAt = flight.replay ? null : nextPollAt(snapshot, next.state, now, level);
+
+    const eventIds = await this.sql.begin(async (tx) => {
+      await tx`insert into flight_snapshots (flight_id, kind, payload, normalized)
+        values (${flight.id}, 'flight', ${tx.json(raw as never)}, ${tx.json(snapshot as never)})`;
+      if (inboundRaw && inbound) {
+        await tx`insert into flight_snapshots (flight_id, kind, payload, normalized)
+          values (${flight.id}, 'inbound', ${tx.json(inboundRaw as never)}, ${tx.json(inbound as never)})`;
+      }
+      const ids: number[] = [];
+      for (const event of events) {
+        const [row] = await tx<{ id: number }[]>`
+          insert into flight_events (flight_id, type, old_value, new_value, alert)
+          values (${flight.id}, ${event.type}, ${tx.json(event.oldValue as never)}, ${tx.json(event.newValue as never)}, ${alertedEvents.includes(event)})
+          returning id`;
+        if (row && alertedEvents.includes(event)) ids.push(row.id);
+      }
+      await tx`update flights set
+        state = ${next.state},
+        inbound_fa_flight_id = ${snapshot.inboundFaFlightId},
+        predicted_delay_minutes = ${next.predictedDelayMinutes},
+        alerted_delay_minutes = ${alertedDelayMinutes},
+        next_poll_at = ${pollAt},
+        archived = ${isTerminal(next.state)}
+        where id = ${flight.id}`;
+      return ids;
+    });
+
+    const updated = { ...flight, state: next.state };
+    const alertSent = await this.syncLiveActivity(updated, next, alert, previous?.state !== next.state, now);
+    if (alertSent && eventIds.length > 0) {
+      await this.sql`update flight_events set pushed = true where id in ${this.sql(eventIds)}`;
+    }
+    if (!isTerminal(next.state)) await this.maybeStartLiveActivity(updated, next, now);
+  }
+
+  async syncLiveActivity(flight: FlightRow, observation: Observation, alert: Alert | null, stateChanged: boolean, now: number): Promise<boolean> {
+    const activities = await this.activeActivities(flight.id);
+    if (activities.length === 0) return alert ? this.notify(alert) : false;
+
+    const state = await this.contentState(flight, observation, now);
+    let sent = false;
+    for (const activity of activities) {
+      if (isTerminal(observation.state)) {
+        const dismissAt = observation.state === "done" ? now : null;
+        sent = (await this.pushToActivity(activity, endPayload(this.timestamp(activity, now), state, dismissAt, alert), 10, state)) || sent;
+        await this.sql`update live_activities set ended_at = now() where id = ${activity.id}`;
+        continue;
+      }
+      if (!alert && sameDisplay(activity.last_content_state, state)) continue;
+      const interval = pollInterval(observation.snapshot, observation.state, now, "ok") ?? POLL_INTERVALS.finalHour;
+      const payload = updatePayload(this.timestamp(activity, now), state, now + 2 * interval, alert);
+      sent = (await this.pushToActivity(activity, payload, alert || stateChanged ? 10 : 5, state)) || sent;
+    }
+    return sent;
+  }
+
+  async maybeStartLiveActivity(flight: FlightRow, observation: Observation, now: number): Promise<void> {
+    if (flight.live_activity_start_sent_at || !this.apns) return;
+    const out = expectedOutMs(observation.snapshot);
+    if (out === null || now < out - this.config.liveActivityStartHoursBefore * 60 * MINUTE) return;
+    if ((await this.activeActivities(flight.id)).length > 0) return;
+    const [device] = await this.sql<{ push_to_start_token: string | null }[]>`select push_to_start_token from devices where id = 1`;
+    if (!device?.push_to_start_token) return;
+    await this.startLiveActivity(flight, observation, device.push_to_start_token, now);
+  }
+
+  async startLiveActivity(flight: FlightRow, observation: Observation, token: string, now: number): Promise<void> {
+    if (!this.apns) throw new Error("APNs is not configured");
+    const state = await this.contentState(flight, observation, now);
+    const interval = pollInterval(observation.snapshot, observation.state, now, "ok") ?? POLL_INTERVALS.finalHour;
+    const payload = startPayload(Math.floor(now / 1000), buildAttributes(flight.id, observation.snapshot), state, now + 2 * interval);
+    const result = await this.apns.send({ token, pushType: "liveactivity", priority: 10, payload });
+    this.log.info({ flightId: flight.id, status: result.status, reason: result.reason }, "push-to-start sent");
+    if (result.status === 200) {
+      await this.sql`update flights set live_activity_start_sent_at = now() where id = ${flight.id}`;
+    } else if (isDeadToken(result)) {
+      await this.sql`update devices set push_to_start_token = null where id = 1`;
+    }
+  }
+
+  async endLiveActivities(flight: FlightRow, now: number): Promise<void> {
+    for (const activity of await this.activeActivities(flight.id)) {
+      await this.pushToActivity(activity, endPayload(this.timestamp(activity, now), activity.last_content_state, now, null), 10, activity.last_content_state);
+      await this.sql`update live_activities set ended_at = now() where id = ${activity.id}`;
+    }
+  }
+
+  async notify(alert: Alert): Promise<boolean> {
+    if (!this.apns) return false;
+    const [device] = await this.sql<{ device_token: string | null }[]>`select device_token from devices where id = 1`;
+    if (!device?.device_token) return false;
+    const result = await this.apns.send({ token: device.device_token, pushType: "alert", priority: 10, payload: notificationPayload(alert) });
+    if (isDeadToken(result)) await this.sql`update devices set device_token = null where id = 1`;
+    if (result.status !== 200) this.log.warn({ alert: alert.key, ...result }, "notification push failed");
+    return result.status === 200;
+  }
+
+  async activeActivities(flightId: number): Promise<ActivityRow[]> {
+    return this.sql<ActivityRow[]>`
+      select id, activity_id, push_token, last_content_state, last_push_timestamp from live_activities
+      where flight_id = ${flightId} and ended_at is null and push_token is not null`;
+  }
+
+  private timestamp(activity: ActivityRow, now: number): number {
+    return Math.max(Math.floor(now / 1000), Number(activity.last_push_timestamp) + 1);
+  }
+
+  private async pushToActivity(activity: ActivityRow, payload: { aps: { timestamp: number } }, priority: PushRequest["priority"], state: ContentState | null): Promise<boolean> {
+    if (!this.apns) return false;
+    const result = await this.apns.send({ token: activity.push_token, pushType: "liveactivity", priority, payload });
+    if (result.status === 200) {
+      activity.last_push_timestamp = String(payload.aps.timestamp);
+      await this.sql`update live_activities set last_content_state = ${state ? this.sql.json(state as never) : null}, last_push_timestamp = ${payload.aps.timestamp} where id = ${activity.id}`;
+      return true;
+    }
+    this.log.warn({ activityId: activity.activity_id, ...result }, "live activity push failed");
+    if (isDeadToken(result)) await this.sql`update live_activities set ended_at = now() where id = ${activity.id}`;
+    return false;
+  }
+
+  async poll(flight: FlightRow, now: number): Promise<void> {
+    if (!this.aero) throw new Error("AEROAPI_KEY is not configured");
+    try {
+      if (!flight.fa_flight_id) return await this.resolvePending(flight, now);
+      const raw = await this.aero.flightById(flight.fa_flight_id);
+      if (!raw) {
+        this.log.warn({ flightId: flight.id }, "flight no longer returned by AeroAPI");
+        await this.sql`update flights set next_poll_at = ${new Date(now + 60 * MINUTE)} where id = ${flight.id}`;
+        return;
+      }
+      const snapshot = normalize(raw);
+      const inbound = await this.latestSnapshot(flight.id, "inbound");
+      const inboundRaw = shouldPollInbound(snapshot, inbound, now) ? await this.aero.flightById(snapshot.inboundFaFlightId!) : null;
+      await this.ingest(flight, raw, inboundRaw, now);
+    } catch (error) {
+      if (!(error instanceof BudgetExhaustedError)) throw error;
+      await this.sql`update flights set next_poll_at = null where id = ${flight.id}`;
+      await this.notifyBudgetExhausted();
+    }
+  }
+
+  private async resolvePending(flight: FlightRow, now: number): Promise<void> {
+    const date = flight.flight_date.toISOString().slice(0, 10);
+    const result = await resolveFlight(this.aero!, flight.ident, date, now);
+    if (result.kind === "found" && result.flights.length === 1) {
+      const raw = result.flights[0]!;
+      await this.sql`update flights set fa_flight_id = ${raw.fa_flight_id} where id = ${flight.id}`;
+      await this.ingest({ ...flight, fa_flight_id: raw.fa_flight_id }, raw, null, now);
+      return;
+    }
+    if (result.kind === "too_late") {
+      await this.sql`update flights set archived = true, next_poll_at = null where id = ${flight.id}`;
+      return;
+    }
+    if (result.kind === "found" && result.flights.length > 1) {
+      this.log.warn({ flightId: flight.id, candidates: result.flights.map((f) => f.fa_flight_id) }, "ambiguous flight, keeping pending");
+    }
+    const retryAt = result.kind === "too_early" ? Math.min(now + POLL_INTERVALS.unresolved, result.searchableAt) : now + POLL_INTERVALS.unresolved;
+    await this.sql`update flights set next_poll_at = ${new Date(Math.max(retryAt, now + MINUTE))} where id = ${flight.id}`;
+  }
+
+  async notifyBudgetExhausted(): Promise<void> {
+    const { spentUsd } = await this.budget();
+    const key = `budget_exhausted:${new Date().toISOString().slice(0, 7)}`;
+    const [inserted] = await this.sql`insert into notifications_sent (key) values (${key}) on conflict do nothing returning key`;
+    if (!inserted) return;
+    this.log.warn({ spentUsd }, "AeroAPI budget exhausted, polling stopped");
+    await this.notify({ key: "alert.budget_exhausted", args: [spentUsd.toFixed(2), this.config.aeroApiMonthlyBudgetUsd.toFixed(2)] });
+  }
+}
+
+export type Resolution =
+  | { kind: "found"; flights: AeroFlight[] }
+  | { kind: "too_early"; searchableAt: number }
+  | { kind: "too_late" };
+
+const DAY = 24 * 60 * MINUTE;
+const API_LOOKBACK_MS = 10 * DAY;
+const API_LOOKAHEAD_MS = 2 * DAY;
+
+export function localDate(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+}
+
+export function searchWindow(date: string, now: number): Resolution | { kind: "window"; start: Date; end: Date } {
+  const dayStart = Date.parse(`${date}T00:00:00Z`);
+  const start = Math.max(dayStart - 14 * 60 * MINUTE, now - API_LOOKBACK_MS + MINUTE);
+  const end = Math.min(dayStart + DAY + 14 * 60 * MINUTE, now + API_LOOKAHEAD_MS - MINUTE);
+  if (start >= end) {
+    return dayStart > now ? { kind: "too_early", searchableAt: dayStart - 14 * 60 * MINUTE - API_LOOKAHEAD_MS + 2 * MINUTE } : { kind: "too_late" };
+  }
+  return { kind: "window", start: new Date(start), end: new Date(end) };
+}
+
+export async function resolveFlight(aero: AeroApi, ident: string, date: string, now: number): Promise<Resolution> {
+  const window = searchWindow(date, now);
+  if (window.kind !== "window") return window;
+  const flights = await aero.flightsByIdent(ident, window.start, window.end);
+  const onDate = flights.filter((f) => {
+    const out = f.scheduled_out ?? f.scheduled_off;
+    return out && localDate(out, f.origin?.timezone ?? "UTC") === date;
+  });
+  return { kind: "found", flights: onDate };
+}

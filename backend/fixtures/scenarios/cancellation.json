@@ -1,0 +1,38 @@
+{
+  "description": "Synthetic. The flight is cancelled three hours before departure.",
+  "frames": [
+    {
+      "at": "2026-06-15T04:00:00Z",
+      "flight": {
+        "ident": "EWG9542",
+        "ident_icao": "EWG9542",
+        "ident_iata": "EW9542",
+        "fa_flight_id": "EWG9542-1781320000-schedule-0003",
+        "registration": null,
+        "aircraft_type": "A319",
+        "inbound_fa_flight_id": null,
+        "diverted": false,
+        "cancelled": false,
+        "origin": { "code": "EDDL", "code_icao": "EDDL", "code_iata": "DUS", "timezone": "Europe/Berlin", "name": "Düsseldorf Int'l", "city": "Düsseldorf" },
+        "destination": { "code": "EGLL", "code_icao": "EGLL", "code_iata": "LHR", "timezone": "Europe/London", "name": "London Heathrow", "city": "London" },
+        "scheduled_out": "2026-06-15T07:30:00Z",
+        "estimated_out": "2026-06-15T07:30:00Z",
+        "actual_out": null,
+        "scheduled_off": "2026-06-15T07:40:00Z",
+        "actual_off": null,
+        "scheduled_on": "2026-06-15T08:35:00Z",
+        "actual_on": null,
+        "scheduled_in": "2026-06-15T08:45:00Z",
+        "estimated_in": "2026-06-15T08:45:00Z",
+        "actual_in": null,
+        "status": "Scheduled",
+        "gate_origin": "C33",
+        "terminal_origin": "C",
+        "gate_destination": null,
+        "terminal_destination": "2",
+        "baggage_claim": null
+      }
+    },
+    { "at": "2026-06-15T04:30:00Z", "flight": { "cancelled": true, "status": "Cancelled" } }
+  ]
+}
