@@ -4,6 +4,7 @@ import Foundation
 nonisolated struct FlightActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var status: String
+        var boardingEstimated: Bool
         var gateOrigin: String?
         var gateOriginChanged: Bool
         var gateOriginPrevious: String?

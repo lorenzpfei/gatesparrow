@@ -2093,19 +2093,19 @@
         }
       }
     },
-    "status.boarding_window": {
+    "status.boarding_around %@": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Boarding soon"
+            "value": "Boarding approx. %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Boarding in Kürze"
+            "value": "Boarding ca. %@"
           }
         }
       }
@@ -2208,6 +2208,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gate geschlossen"
+          }
+        }
+      }
+    },
+    "status.gate_closes_around %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gate closes approx. %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gate zu ca. %@"
+          }
+        }
+      }
+    },
+    "status.gate_open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gate open"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gate offen"
           }
         }
       }

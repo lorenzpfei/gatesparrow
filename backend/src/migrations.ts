@@ -112,4 +112,12 @@ alter table flights add column seats text[] not null default '{}';
 alter table flights add column boarding_group text;
 `,
   },
+  {
+    name: "006_gate_status",
+    sql: `
+alter table flights add column airport_flight_id text;
+alter table flights add column gate_status text;
+alter table flights add column gate_status_at timestamptz;
+`,
+  },
 ];

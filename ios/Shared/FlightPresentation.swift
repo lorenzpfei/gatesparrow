@@ -72,7 +72,7 @@ nonisolated struct FlightPresentation {
         state.actualOff != nil || ["airborne", "landed", "at_gate", "done"].contains(state.status)
     }
 
-    var hasLeftGate: Bool { state.actualOut != nil || state.actualOff != nil || isArrivalPhase }
+    var hasLeftGate: Bool { state.actualOut != nil || state.actualOff != nil || state.status == "departed" || isArrivalPhase }
 
     var hasLanded: Bool { ["landed", "at_gate", "done"].contains(state.status) }
 
@@ -82,7 +82,15 @@ nonisolated struct FlightPresentation {
     var terminal: String? { isArrivalPhase ? state.terminalDestination : state.terminalOrigin }
     var gateChanged: Bool { !isArrivalPhase && state.gateOriginChanged }
     var previousGate: String? { gateChanged ? state.gateOriginPrevious : nil }
-    var isAtGatePhase: Bool { ["boarding", "gate_closed"].contains(state.status) }
+    var isAtGatePhase: Bool { ["gate_open", "boarding", "gate_closed"].contains(state.status) }
+
+    private var estimatedBoardingStatus: LocalizedStringResource? {
+        guard state.boardingEstimated, let out = departure.display else { return nil }
+        if state.status == "gate_closed" {
+            return "status.gate_closes_around \(localTime(out.addingTimeInterval(-15 * 60), in: departure.timeZone))"
+        }
+        return "status.boarding_around \(localTime(out.addingTimeInterval(-30 * 60), in: departure.timeZone))"
+    }
 
     var sign: Sign? {
         if isCancelled { return nil }
@@ -139,10 +147,11 @@ nonisolated struct FlightPresentation {
         case "airborne": "status.airborne"
         case "landed": "status.landed"
         case "at_gate", "done": "status.at_gate"
-        case "boarding": "status.boarding"
-        case "gate_closed": "status.gate_closed"
+        case "gate_open": "status.gate_open"
+        case "boarding": estimatedBoardingStatus ?? "status.boarding"
+        case "gate_closed": estimatedBoardingStatus ?? "status.gate_closed"
         case _ where isDelayed: "status.delayed \(state.delayMinutes)"
-        case "boarding_window": "status.boarding_window"
+        case "boarding_window": estimatedBoardingStatus ?? "status.on_time"
         default: "status.on_time"
         }
     }
@@ -158,6 +167,7 @@ nonisolated struct FlightPresentation {
         case "departed": "airplane.departure"
         case "airborne": "airplane"
         case "landed", "at_gate", "done": "checkmark.circle.fill"
+        case "gate_open": "door.left.hand.open"
         case "boarding": "figure.walk"
         case "gate_closed": "door.left.hand.closed"
         default: isDelayed ? "clock.badge.exclamationmark" : "checkmark.circle.fill"

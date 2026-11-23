@@ -20,6 +20,7 @@ const observe = (flight: AeroFlight, now: number, inbound: AeroFlight | null = n
   return {
     snapshot,
     state: deriveState(snapshot, now),
+    gateStatus: null,
     delayMinutes: delayMinutes(snapshot),
     predictedDelayMinutes: predictedDelayMinutes(snapshot, inbound ? normalize(inbound) : null, 35),
   };
@@ -82,6 +83,12 @@ describe("deriveState", () => {
     expect(deriveState(delayed, out - 30 * MINUTE)).toBe("scheduled");
     expect(deriveState(delayed, out + 20 * MINUTE)).toBe("boarding_window");
     expect(deriveState(delayed, out + 50 * MINUTE)).toBe("gate_closed");
+  });
+
+  it("prefers the airport's gate status over the time based estimate", () => {
+    expect(deriveState(snap(), out - 50 * MINUTE, "boarding")).toBe("boarding");
+    expect(deriveState(snap(), out - 20 * MINUTE, "gate_open")).toBe("gate_open");
+    expect(deriveState(snap({ actual_out: "2026-06-15T08:01:00Z" }), out, "gate_closed")).toBe("departed");
   });
 
   it("reports cancellation and diversion over the time based phases", () => {

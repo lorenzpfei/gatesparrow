@@ -1,8 +1,10 @@
 import { displayIdent, isoToMs, type FlightSnapshot } from "./snapshot.ts";
 import type { Observation } from "./diff.ts";
+import { isEstimatedBoarding } from "./state.ts";
 
 export type ContentState = {
   status: string;
+  boardingEstimated: boolean;
   gateOrigin: string | null;
   gateOriginChanged: boolean;
   gateOriginPrevious: string | null;
@@ -58,6 +60,7 @@ export function buildContentState(
   const s = o.snapshot;
   return {
     status: o.state,
+    boardingEstimated: isEstimatedBoarding(o.state, o.gateStatus),
     gateOrigin: s.gateOrigin,
     gateOriginChanged: previousGateOrigin !== null,
     gateOriginPrevious: previousGateOrigin,

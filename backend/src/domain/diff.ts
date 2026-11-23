@@ -1,9 +1,10 @@
 import type { FlightSnapshot } from "./snapshot.ts";
-import type { FlightState } from "./state.ts";
+import type { FlightState, GateStatus } from "./state.ts";
 
 export type Observation = {
   snapshot: FlightSnapshot;
   state: FlightState;
+  gateStatus: GateStatus | null;
   delayMinutes: number;
   predictedDelayMinutes: number | null;
 };
