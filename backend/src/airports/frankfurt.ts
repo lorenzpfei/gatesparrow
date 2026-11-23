@@ -33,7 +33,8 @@ function airportFlightId(ident: string, scheduledOut: string | null): string | n
 type Entry = { status: string; gate: string | null };
 
 async function fetchEntry(id: string): Promise<Entry | null> {
-  const response = await fetch(`${ENDPOINT}?lang=de&id=${id}`, {
+  // The plain URL is served from an edge cache for several minutes; a per-minute parameter bypasses it.
+  const response = await fetch(`${ENDPOINT}?lang=de&id=${id}&t=${Math.floor(Date.now() / MINUTE)}`, {
     headers: { accept: "application/json", "user-agent": "GateSparrow/1.0 (+https://github.com/lorenzpfei)" },
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });

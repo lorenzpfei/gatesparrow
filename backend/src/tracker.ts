@@ -107,7 +107,9 @@ export class Tracker {
   }
 
   async ingest(flight: FlightRow, raw: AeroFlight, inboundRaw: AeroFlight | null, now: number): Promise<void> {
-    const snapshot = withAirportGate(normalize(raw), flight, now);
+    const fetched = normalize(raw);
+    if (inGateStatusWindow(fetched, now) && !hasLiveAirportData(flight, now)) flight = await this.refreshGateStatus(flight, fetched, now);
+    const snapshot = withAirportGate(fetched, flight, now);
     const previousSnapshot = await this.latestSnapshot(flight.id, "flight");
     const inbound = inboundRaw ? normalize(inboundRaw) : await this.latestSnapshot(flight.id, "inbound");
 
