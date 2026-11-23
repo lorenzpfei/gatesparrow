@@ -12,6 +12,9 @@ nonisolated struct FlightActivityAttributes: ActivityAttributes {
         var gateDestination: String?
         var terminalDestination: String?
         var baggageClaim: String?
+        var baggageDelivering: Bool
+        var arrivalExit: String?
+        var checkedBags: Bool?
         var scheduledOut: Int?
         var estimatedOut: Int?
         var actualOut: Int?

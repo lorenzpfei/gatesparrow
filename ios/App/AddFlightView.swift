@@ -10,6 +10,8 @@ struct AddFlightView: View {
     @State private var addingId: String?
     @State private var errorMessage: String?
     @State private var detent = PresentationDetent.medium
+    @State private var addedFlight: Flight?
+    @State private var showsTripDetails = false
     @FocusState private var identFocused: Bool
 
     private var normalizedIdent: String {
@@ -85,6 +87,11 @@ struct AddFlightView: View {
             .onChange(of: ident) { lookup = nil }
             .onChange(of: date) { lookup = nil }
             .onAppear { identFocused = true }
+            .navigationDestination(isPresented: $showsTripDetails) {
+                if let addedFlight {
+                    SeatEditorView(flight: addedFlight, isAddingFlight: true, onSaved: { _ in finish() }, onClose: finish)
+                }
+            }
         }
         .presentationDetents([.medium, .large], selection: $detent)
         .presentationDragIndicator(.visible)
@@ -130,14 +137,22 @@ struct AddFlightView: View {
         }
     }
 
+    private func finish() {
+        Task { await store.refresh() }
+        dismiss()
+    }
+
     private func add(faFlightId: String?) async {
         guard let client = store.client else { return }
         addingId = faFlightId ?? ""
         defer { addingId = nil }
         do {
-            _ = try await client.addFlight(ident: normalizedIdent, date: dateString, faFlightId: faFlightId)
+            let result = try await client.addFlight(ident: normalizedIdent, date: dateString, faFlightId: faFlightId)
             await store.refresh()
-            dismiss()
+            guard case .added(let flight) = result else { return dismiss() }
+            addedFlight = flight
+            detent = .large
+            showsTripDetails = true
         } catch {
             errorMessage = error.localizedDescription
         }

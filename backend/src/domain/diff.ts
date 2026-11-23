@@ -17,6 +17,7 @@ export type EventType =
   | "gate_destination_changed"
   | "terminal_destination_changed"
   | "baggage_claim_set"
+  | "baggage_delivery_started"
   | "delay_changed"
   | "predicted_delay_changed"
   | "inbound_changed"
@@ -52,6 +53,7 @@ export function diff(prev: Observation | null, next: Observation): FlightEvent[]
   }
   push("delay_changed", prev.delayMinutes, next.delayMinutes);
   push("predicted_delay_changed", prev.predictedDelayMinutes, next.predictedDelayMinutes);
+  if (next.snapshot.baggageDelivering && !prev.snapshot.baggageDelivering) push("baggage_delivery_started", false, true);
   if (next.snapshot.cancelled && !prev.snapshot.cancelled) push("cancelled", false, true);
   if (next.snapshot.diverted && !prev.snapshot.diverted) push("diverted", false, true);
   return events;
@@ -66,6 +68,7 @@ export function alertFor(
   next: Observation,
   alertedDelayMinutes: number,
   ident: string,
+  checkedBags: boolean | null = null,
 ): { alert: Alert | null; alertedEvents: FlightEvent[]; alertedDelayMinutes: number } {
   const candidates: { event: FlightEvent; alert: Alert }[] = [];
   let delayBaseline = alertedDelayMinutes;
@@ -86,7 +89,12 @@ export function alertFor(
         }
         break;
       case "baggage_claim_set":
-        candidates.push({ event, alert: { key: "alert.baggage_claim", args: [ident, String(event.newValue)] } });
+        if (checkedBags !== false) candidates.push({ event, alert: { key: "alert.baggage_claim", args: [ident, String(event.newValue)] } });
+        break;
+      case "baggage_delivery_started":
+        if (checkedBags !== false && next.snapshot.baggageClaim) {
+          candidates.push({ event, alert: { key: "alert.baggage_delivery", args: [ident, next.snapshot.baggageClaim] } });
+        }
         break;
       case "delay_changed":
         if (Math.abs(next.delayMinutes - alertedDelayMinutes) >= DELAY_ALERT_THRESHOLD_MINUTES) {
@@ -100,7 +108,7 @@ export function alertFor(
     }
   }
 
-  const priority = ["alert.cancelled", "alert.diverted", "alert.gate_origin_changed", "alert.delayed", "alert.delay_recovered", "alert.gate_destination_changed", "alert.baggage_claim"];
+  const priority = ["alert.cancelled", "alert.diverted", "alert.gate_origin_changed", "alert.delayed", "alert.delay_recovered", "alert.gate_destination_changed", "alert.baggage_delivery", "alert.baggage_claim"];
   candidates.sort((a, b) => priority.indexOf(a.alert.key) - priority.indexOf(b.alert.key));
   return {
     alert: candidates[0]?.alert ?? null,

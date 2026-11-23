@@ -40,6 +40,7 @@ struct Flight: Decodable, Identifiable {
     var events: [FlightEvent]?
     var seats: [String]?
     var boardingGroup: String?
+    var checkedBags: Bool?
     var source: DataSource?
 
     struct DataSource: Decodable {

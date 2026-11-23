@@ -59,7 +59,12 @@ struct FlightDetailView: View {
         }
         .sheet(isPresented: $isEditingSeats) {
             if let flight {
-                SeatEditorView(flight: flight) { updated in self.flight = updated }
+                NavigationStack {
+                    SeatEditorView(flight: flight, onSaved: { updated in
+                        self.flight = updated
+                        isEditingSeats = false
+                    }, onClose: { isEditingSeats = false })
+                }
             }
         }
         .refreshable { await load() }
@@ -161,11 +166,18 @@ struct FlightDetailView: View {
                 gate: p.state.gateDestination,
                 sign: p.isArrivalPhase && !p.hasLanded ? p.sign : nil
             )
-            if let belt = p.state.baggageClaim {
+            if let belt = p.state.baggageClaim, flight.checkedBags != false {
                 HStack {
-                    Text("label.baggage_belt")
+                    Text(LocalizedStringKey(p.state.baggageDelivering ? "label.baggage_arriving" : "label.baggage_belt"))
                     Spacer()
                     SignView(sign: .init(value: belt, kind: .baggageBelt, changed: false))
+                }
+            }
+            if let exit = p.state.arrivalExit {
+                HStack {
+                    Text("label.exit")
+                    Spacer()
+                    SignView(sign: .init(value: exit, kind: .exit, changed: false))
                 }
             }
         } header: {
@@ -214,7 +226,11 @@ struct FlightDetailView: View {
                     Text(group).font(.system(.body, design: .rounded).weight(.bold)).foregroundStyle(Palette.accent)
                 }
             }
-            Button(LocalizedStringKey((flight.seats ?? []).isEmpty && flight.boardingGroup == nil ? "detail.seats_add" : "detail.seats_edit"), systemImage: "pencil") {
+            if let checked = flight.checkedBags {
+                Label(LocalizedStringKey(checked ? "bags.checked" : "bags.carry_on_only"), systemImage: checked ? "suitcase.rolling.fill" : "backpack.fill")
+            }
+            let isEmpty = (flight.seats ?? []).isEmpty && flight.boardingGroup == nil && flight.checkedBags == nil
+            Button(LocalizedStringKey(isEmpty ? "detail.seats_add" : "detail.seats_edit"), systemImage: "pencil") {
                 isEditingSeats = true
             }
         }

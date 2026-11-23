@@ -204,6 +204,16 @@ describe("diff and alerts", () => {
     expect(alertFor(diff(prev, next), next, 0, "LH1234").alert).toBeNull();
   });
 
+  it("announces the baggage belt and delivery only to travellers who may have checked bags", () => {
+    const prev = observe({ ...base, baggage_claim: null }, now);
+    const assigned = observe({ ...base, baggage_claim: "14" }, now);
+    const delivering = { ...assigned, snapshot: { ...assigned.snapshot, baggageDelivering: true } };
+    expect(alertFor(diff(prev, assigned), assigned, 0, "LH1234", null).alert?.key).toBe("alert.baggage_claim");
+    expect(alertFor(diff(assigned, delivering), delivering, 0, "LH1234", true).alert).toEqual({ key: "alert.baggage_delivery", args: ["LH1234", "14"] });
+    expect(alertFor(diff(prev, assigned), assigned, 0, "LH1234", false).alert).toBeNull();
+    expect(alertFor(diff(assigned, delivering), delivering, 0, "LH1234", false).alert).toBeNull();
+  });
+
   it("does not alert on the first gate assignment", () => {
     const prev = observe({ ...base, gate_origin: null }, now);
     const next = observe(base, now);

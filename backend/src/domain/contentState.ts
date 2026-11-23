@@ -12,6 +12,9 @@ export type ContentState = {
   gateDestination: string | null;
   terminalDestination: string | null;
   baggageClaim: string | null;
+  baggageDelivering: boolean;
+  arrivalExit: string | null;
+  checkedBags: boolean | null;
   scheduledOut: number | null;
   estimatedOut: number | null;
   actualOut: number | null;
@@ -56,6 +59,7 @@ export function buildContentState(
   now: number,
   seats: string[] = [],
   boardingGroup: string | null = null,
+  checkedBags: boolean | null = null,
 ): ContentState {
   const s = o.snapshot;
   return {
@@ -68,6 +72,9 @@ export function buildContentState(
     gateDestination: s.gateDestination,
     terminalDestination: s.terminalDestination,
     baggageClaim: s.baggageClaim,
+    baggageDelivering: s.baggageDelivering ?? false,
+    arrivalExit: s.arrivalExit ?? null,
+    checkedBags,
     scheduledOut: unixSeconds(s.scheduledOut),
     estimatedOut: unixSeconds(s.estimatedOut),
     actualOut: unixSeconds(s.actualOut),

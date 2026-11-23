@@ -19,6 +19,23 @@
         }
       }
     },
+    "a11y.exit %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exit %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausgang %@"
+          }
+        }
+      }
+    },
     "a11y.gate %@": {
       "extractionState": "manual",
       "localizations": {
@@ -104,6 +121,23 @@
         }
       }
     },
+    "action.done": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fertig"
+          }
+        }
+      }
+    },
     "action.save": {
       "extractionState": "manual",
       "localizations": {
@@ -117,6 +151,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sichern"
+          }
+        }
+      }
+    },
+    "action.skip": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Überspringen"
           }
         }
       }
@@ -355,6 +406,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@: Band %2$@"
+          }
+        }
+      }
+    },
+    "alert.baggage_delivery.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baggage delivery for %1$@ has started at belt %2$@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Gepäckausgabe für %1$@ hat an Band %2$@ begonnen."
+          }
+        }
+      }
+    },
+    "alert.baggage_delivery.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: bags arriving at belt %2$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: Gepäck kommt an Band %2$@"
           }
         }
       }
@@ -695,6 +780,108 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ Testpush"
+          }
+        }
+      }
+    },
+    "bags.carry_on_only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carry-on only"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur Handgepäck"
+          }
+        }
+      }
+    },
+    "bags.checked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bags checked"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gepäck aufgegeben"
+          }
+        }
+      }
+    },
+    "bags.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With checked bags you see the baggage belt after landing and get a push when your bags arrive. Without, you see the exit."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit Gepäck siehst du nach der Landung das Gepäckband und bekommst einen Push, wenn die Koffer kommen. Ohne siehst du den Ausgang."
+          }
+        }
+      }
+    },
+    "bags.no": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carry-on only"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur Handgepäck"
+          }
+        }
+      }
+    },
+    "bags.question": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checked bags?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gepäck aufgegeben?"
+          }
+        }
+      }
+    },
+    "bags.yes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yes"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ja"
           }
         }
       }
@@ -1651,6 +1838,23 @@
         }
       }
     },
+    "label.baggage_arriving": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bags arriving"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gepäck kommt"
+          }
+        }
+      }
+    },
     "label.baggage_belt": {
       "extractionState": "manual",
       "localizations": {
@@ -1664,6 +1868,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gepäckband"
+          }
+        }
+      }
+    },
+    "label.exit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exit"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausgang"
           }
         }
       }
@@ -2344,6 +2565,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pünktlich"
+          }
+        }
+      }
+    },
+    "trip.seat_question": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Where are you sitting?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wo sitzt du?"
+          }
+        }
+      }
+    },
+    "trip.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your trip"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Reise"
           }
         }
       }

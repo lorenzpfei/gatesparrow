@@ -2,19 +2,24 @@ import SwiftUI
 
 struct SeatEditorView: View {
     let flight: Flight
+    var isAddingFlight = false
     let onSaved: (Flight) -> Void
+    let onClose: () -> Void
     @Environment(FlightStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @State private var seatsText: String
     @State private var group: String
+    @State private var checkedBags: Bool?
     @State private var isSaving = false
     @State private var errorMessage: String?
 
-    init(flight: Flight, onSaved: @escaping (Flight) -> Void) {
+    init(flight: Flight, isAddingFlight: Bool = false, onSaved: @escaping (Flight) -> Void, onClose: @escaping () -> Void) {
         self.flight = flight
+        self.isAddingFlight = isAddingFlight
         self.onSaved = onSaved
+        self.onClose = onClose
         _seatsText = State(initialValue: (flight.seats ?? []).joined(separator: " "))
         _group = State(initialValue: flight.boardingGroup ?? "")
+        _checkedBags = State(initialValue: flight.checkedBags)
     }
 
     private var seats: [String]? {
@@ -24,42 +29,65 @@ struct SeatEditorView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
+        Form {
+            if isAddingFlight, let p = flight.presentation {
                 Section {
-                    TextField("seats.placeholder", text: $seatsText)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .font(.title3.weight(.semibold))
-                } header: {
-                    Text("detail.my_seat")
-                } footer: {
-                    Text(LocalizedStringKey(seats == nil ? "seats.invalid" : "seats.footer"))
-                        .foregroundStyle(seats == nil ? Palette.critical : Palette.inkSecondary)
-                }
-                Section("seats.group") {
-                    TextField("seats.group_placeholder", text: $group)
-                        .autocorrectionDisabled()
-                }
-                if let errorMessage {
-                    Section {
-                        Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.critical)
+                    FlightSummaryRow(
+                        airlineCode: p.airlineCode,
+                        ident: p.attributes.ident,
+                        origin: FlightStop(code: p.attributes.originIata, city: flight.snapshot?.origin?.city, time: p.departure.display, timeZone: p.departure.timeZone, color: Palette.accent),
+                        destination: FlightStop(code: p.attributes.destinationIata, city: flight.snapshot?.destination?.city, time: p.arrival.display, timeZone: p.arrival.timeZone, color: Palette.accent)
+                    ) {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.positive)
                     }
                 }
             }
-            .navigationTitle("seats.title")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("action.cancel") { dismiss() }
+            Section {
+                TextField("seats.placeholder", text: $seatsText)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .font(.title3.weight(.semibold))
+            } header: {
+                Text(LocalizedStringKey(isAddingFlight ? "trip.seat_question" : "detail.my_seat"))
+            } footer: {
+                Text(LocalizedStringKey(seats == nil ? "seats.invalid" : "seats.footer"))
+                    .foregroundStyle(seats == nil ? Palette.critical : Palette.inkSecondary)
+            }
+            Section("seats.group") {
+                TextField("seats.group_placeholder", text: $group)
+                    .autocorrectionDisabled()
+            }
+            Section {
+                Picker("bags.question", selection: $checkedBags) {
+                    Text("bags.yes").tag(Bool?.some(true))
+                    Text("bags.no").tag(Bool?.some(false))
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    if isSaving {
-                        ProgressView()
-                    } else {
-                        Button("action.save") { Task { await save() } }
-                            .disabled(seats == nil)
-                    }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            } header: {
+                Text("bags.question")
+            } footer: {
+                Text("bags.footer")
+            }
+            if let errorMessage {
+                Section {
+                    Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.critical)
+                }
+            }
+        }
+        .navigationTitle(LocalizedStringKey(isAddingFlight ? "trip.title" : "seats.title"))
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(isAddingFlight)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(LocalizedStringKey(isAddingFlight ? "action.skip" : "action.cancel"), action: onClose)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                if isSaving {
+                    ProgressView()
+                } else {
+                    Button(LocalizedStringKey(isAddingFlight ? "action.done" : "action.save")) { Task { await save() } }
+                        .disabled(seats == nil)
                 }
             }
         }
@@ -71,9 +99,13 @@ struct SeatEditorView: View {
         defer { isSaving = false }
         do {
             let trimmed = group.trimmingCharacters(in: .whitespaces)
-            let updated = try await client.updateSeats(flightId: flight.id, seats: seats, boardingGroup: trimmed.isEmpty ? nil : trimmed)
+            let updated = try await client.updateTravelDetails(
+                flightId: flight.id,
+                seats: seats,
+                boardingGroup: trimmed.isEmpty ? nil : trimmed,
+                checkedBags: checkedBags
+            )
             onSaved(updated)
-            dismiss()
         } catch {
             errorMessage = error.localizedDescription
         }

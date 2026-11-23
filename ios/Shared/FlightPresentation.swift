@@ -45,7 +45,7 @@ nonisolated struct FlightPresentation {
     }
 
     struct Sign {
-        enum Kind { case departureGate, arrivalGate, baggageBelt }
+        enum Kind { case departureGate, arrivalGate, baggageBelt, exit }
 
         var value: String
         var kind: Kind
@@ -76,6 +76,15 @@ nonisolated struct FlightPresentation {
 
     var hasLanded: Bool { ["landed", "at_gate", "done"].contains(state.status) }
 
+    var landedLabel: String {
+        switch sign?.kind {
+        case nil: "status.at_gate"
+        case .exit: "label.exit"
+        case _ where state.baggageDelivering: "label.baggage_arriving"
+        default: "label.baggage_belt"
+        }
+    }
+
     var isDelayed: Bool { state.delayMinutes >= 15 }
 
     var gate: String? { isArrivalPhase ? state.gateDestination : state.gateOrigin }
@@ -95,6 +104,7 @@ nonisolated struct FlightPresentation {
     var sign: Sign? {
         if isCancelled { return nil }
         if hasLanded {
+            if state.checkedBags == false { return state.arrivalExit.map { Sign(value: $0, kind: .exit, changed: false) } }
             return state.baggageClaim.map { Sign(value: $0, kind: .baggageBelt, changed: false) }
         }
         return gate.map { Sign(value: $0, kind: isArrivalPhase ? .arrivalGate : .departureGate, changed: gateChanged) }

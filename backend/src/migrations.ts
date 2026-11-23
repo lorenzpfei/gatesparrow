@@ -126,4 +126,15 @@ alter table flights add column gate_status_at timestamptz;
 alter table flights add column airport_gate text;
 `,
   },
+  {
+    name: "008_arrival_data",
+    sql: `
+alter table flights add column checked_bags boolean;
+alter table flights add column arrival_airport_flight_id text;
+alter table flights add column arrival_belt text;
+alter table flights add column arrival_exit text;
+alter table flights add column baggage_delivering boolean not null default false;
+alter table flights add column arrival_data_at timestamptz;
+`,
+  },
 ];

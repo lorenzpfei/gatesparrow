@@ -74,6 +74,7 @@ struct SignView: View {
         case .departureGate: return "airplane.departure"
         case .arrivalGate: return "airplane.arrival"
         case .baggageBelt: return "suitcase.rolling.fill"
+        case .exit: return "figure.walk.departure"
         }
     }
 
@@ -98,7 +99,15 @@ struct SignView: View {
         .padding(.vertical, valueSize * 0.15)
         .background(sign.changed ? Palette.signChanged : Palette.sign, in: RoundedRectangle(cornerRadius: valueSize * 0.4, style: .continuous))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(sign.kind == .baggageBelt ? Text("a11y.baggage_belt \(sign.value)") : Text("a11y.gate \(sign.value)"))
+        .accessibilityLabel(accessibilityLabel)
+    }
+
+    private var accessibilityLabel: Text {
+        switch sign.kind {
+        case .baggageBelt: Text("a11y.baggage_belt \(sign.value)")
+        case .exit: Text("a11y.exit \(sign.value)")
+        case .departureGate, .arrivalGate: Text("a11y.gate \(sign.value)")
+        }
     }
 }
 
@@ -251,7 +260,7 @@ struct FlightFooter: View {
             }
             .font(.subheadline.weight(.semibold))
         } else if flight.hasLanded {
-            Text(LocalizedStringKey(flight.sign == nil ? "status.at_gate" : "label.baggage_belt"))
+            Text(LocalizedStringKey(flight.landedLabel))
                 .font(.subheadline.weight(.semibold))
         }
     }

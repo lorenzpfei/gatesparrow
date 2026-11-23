@@ -73,6 +73,8 @@ export type FlightSnapshot = {
   gateDestination: string | null;
   terminalDestination: string | null;
   baggageClaim: string | null;
+  arrivalExit: string | null;
+  baggageDelivering: boolean;
   scheduledOut: string | null;
   estimatedOut: string | null;
   actualOut: string | null;
@@ -141,6 +143,8 @@ export function normalize(raw: AeroFlight): FlightSnapshot {
     gateDestination: blankToNull(raw.gate_destination),
     terminalDestination: blankToNull(raw.terminal_destination),
     baggageClaim: blankToNull(raw.baggage_claim),
+    arrivalExit: null,
+    baggageDelivering: false,
     scheduledOut: toUtcIso(raw.scheduled_out ?? raw.scheduled_off),
     estimatedOut: toUtcIso(raw.estimated_out),
     actualOut: toUtcIso(raw.actual_out),

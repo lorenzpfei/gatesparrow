@@ -103,12 +103,14 @@ struct APIClient {
         _ = try await send("POST", "flights/\(flightId)/live-activity", body: ["activityId": activityId, "pushToken": pushToken] as [String: String])
     }
 
-    func updateSeats(flightId: Int, seats: [String], boardingGroup: String?) async throws -> Flight {
+    func updateTravelDetails(flightId: Int, seats: [String], boardingGroup: String?, checkedBags: Bool?) async throws -> Flight {
         struct Body: Encodable {
             var seats: [String]
             var boardingGroup: String?
+            var checkedBags: Bool?
         }
-        return try Self.decoder.decode(Flight.self, from: await send("PATCH", "flights/\(flightId)", body: Body(seats: seats, boardingGroup: boardingGroup)).0)
+        let body = Body(seats: seats, boardingGroup: boardingGroup, checkedBags: checkedBags)
+        return try Self.decoder.decode(Flight.self, from: await send("PATCH", "flights/\(flightId)", body: body).0)
     }
 
     func endLiveActivity(flightId: Int) async throws {

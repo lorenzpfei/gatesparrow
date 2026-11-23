@@ -96,6 +96,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       liveActivityActive: (await tracker.activeActivities(flight.id)).length > 0,
       seats: flight.seats,
       boardingGroup: flight.boarding_group,
+      checkedBags: flight.checked_bags,
       source: hasLiveAirportData(flight, now)
         ? { provider: "frankfurt_airport", updatedAt: flight.gate_status_at }
         : { provider: "flightaware", updatedAt: (await sql<{ at: Date | null }[]>`select max(fetched_at) as at from flight_snapshots where flight_id = ${flight.id} and kind = 'flight'`)[0]?.at ?? null },
@@ -172,7 +173,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
     return { ...(await present(flight)), events };
   });
 
-  app.patch<{ Params: { id: number }; Body: { seats: string[]; boardingGroup?: string | null } }>(
+  app.patch<{ Params: { id: number }; Body: { seats: string[]; boardingGroup?: string | null; checkedBags?: boolean | null } }>(
     "/flights/:id",
     {
       schema: {
@@ -183,6 +184,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
           properties: {
             seats: { type: "array", maxItems: 9, items: { type: "string", pattern: "^[0-9]{1,3}[A-Za-z]$" } },
             boardingGroup: { type: ["string", "null"], maxLength: 20 },
+            checkedBags: { type: ["boolean", "null"] },
           },
         },
       },
@@ -193,7 +195,8 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       const seats = [...new Set(request.body.seats.map((seat) => seat.toUpperCase()))];
       const boardingGroup = request.body.boardingGroup?.trim() || null;
       const [updated] = await sql<FlightRow[]>`
-        update flights set seats = ${seats}, boarding_group = ${boardingGroup} where id = ${flight.id} returning *`;
+        update flights set seats = ${seats}, boarding_group = ${boardingGroup}, checked_bags = ${request.body.checkedBags ?? null}
+        where id = ${flight.id} returning *`;
       const now = Date.now();
       const observation = await tracker.observe(updated!, now);
       if (observation) await tracker.syncLiveActivity(updated!, observation, null, false, now);
