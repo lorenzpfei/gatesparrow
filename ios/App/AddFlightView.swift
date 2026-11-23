@@ -9,7 +9,8 @@ struct AddFlightView: View {
     @State private var isSearching = false
     @State private var addingId: String?
     @State private var errorMessage: String?
-    @State private var detent = PresentationDetent.medium
+    @State private var fittedHeight: CGFloat = 320
+    @State private var detent = PresentationDetent.height(320)
     @State private var addedFlight: Flight?
     @State private var showsTripDetails = false
     @FocusState private var identFocused: Bool
@@ -69,6 +70,10 @@ struct AddFlightView: View {
                     }
                 }
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.top } action: { _, height in
+                fit(to: height)
+            }
             .navigationTitle("add.title")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -93,7 +98,7 @@ struct AddFlightView: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large], selection: $detent)
+        .presentationDetents([.height(fittedHeight), .large], selection: $detent)
         .presentationDragIndicator(.visible)
     }
 
@@ -130,11 +135,18 @@ struct AddFlightView: View {
             lookup = result
             errorMessage = nil
             identFocused = false
-            detent = .large
         } catch {
             lookup = nil
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func fit(to contentHeight: CGFloat) {
+        let height = (contentHeight + 16).rounded()
+        guard abs(height - fittedHeight) > 1 else { return }
+        let isFitted = detent != .large
+        fittedHeight = height
+        if isFitted { detent = .height(height) }
     }
 
     private func finish() {
