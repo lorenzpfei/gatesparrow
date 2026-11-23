@@ -2440,6 +2440,23 @@
         }
       }
     },
+    "label.not_known_yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not known yet"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nicht bekannt"
+          }
+        }
+      }
+    },
     "label.terminal": {
       "extractionState": "manual",
       "localizations": {

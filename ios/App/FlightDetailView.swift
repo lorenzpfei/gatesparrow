@@ -123,7 +123,7 @@ struct FlightDetailView: View {
                 cancelled: p.isCancelled,
                 terminal: p.state.terminalOrigin,
                 gate: p.state.gateOrigin,
-                sign: p.isArrivalPhase ? nil : p.sign,
+                sign: p.state.gateOrigin.map { .init(value: $0, kind: .departureGate, changed: p.gateChanged) },
                 previousGate: p.previousGate
             )
         } header: {
@@ -164,14 +164,16 @@ struct FlightDetailView: View {
                 cancelled: p.isCancelled,
                 terminal: p.state.terminalDestination,
                 gate: p.state.gateDestination,
-                sign: p.isArrivalPhase && !p.hasLanded ? p.sign : nil,
+                sign: p.state.gateDestination.map { .init(value: $0, kind: .arrivalGate, changed: false) },
                 dayOffset: p.arrivalDayOffset
             )
-            if let belt = p.state.baggageClaim, flight.checkedBags != false {
-                HStack {
-                    Text(LocalizedStringKey(p.state.baggageDelivering ? "label.baggage_arriving" : "label.baggage_belt"))
-                    Spacer()
+            HStack {
+                Text(LocalizedStringKey(p.state.baggageDelivering ? "label.baggage_arriving" : "label.baggage_belt"))
+                Spacer()
+                if let belt = p.state.baggageClaim {
                     SignView(sign: .init(value: belt, kind: .baggageBelt, changed: false))
+                } else {
+                    Text("label.not_known_yet").foregroundStyle(Palette.inkSecondary)
                 }
             }
             if let exit = p.state.arrivalExit {
