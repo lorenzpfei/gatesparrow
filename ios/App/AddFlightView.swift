@@ -9,6 +9,8 @@ struct AddFlightView: View {
     @State private var isSearching = false
     @State private var addingId: String?
     @State private var errorMessage: String?
+    @State private var detent = PresentationDetent.medium
+    @FocusState private var identFocused: Bool
 
     private var normalizedIdent: String {
         ident.uppercased().filter { $0.isLetter || $0.isNumber }
@@ -30,6 +32,7 @@ struct AddFlightView: View {
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
                         .font(.title3.weight(.semibold))
+                        .focused($identFocused)
                         .onSubmit { Task { await search() } }
                     DatePicker("add.date", selection: $date, displayedComponents: .date)
                 } footer: {
@@ -81,7 +84,10 @@ struct AddFlightView: View {
             }
             .onChange(of: ident) { lookup = nil }
             .onChange(of: date) { lookup = nil }
+            .onAppear { identFocused = true }
         }
+        .presentationDetents([.medium, .large], selection: $detent)
+        .presentationDragIndicator(.visible)
     }
 
     @ViewBuilder
@@ -116,6 +122,8 @@ struct AddFlightView: View {
             _ = await AirlineLogoLoader.loadMissing(Set(result.candidates.map { airlineDesignator(of: $0.ident) }))
             lookup = result
             errorMessage = nil
+            identFocused = false
+            detent = .large
         } catch {
             lookup = nil
             errorMessage = error.localizedDescription
@@ -141,42 +149,29 @@ private struct CandidateRow: View {
     let isAdding: Bool
     let onAdd: () -> Void
 
-    private var route: String {
-        "\(candidate.originCity ?? candidate.origin ?? "?") – \(candidate.destinationCity ?? candidate.destination ?? "?")"
-    }
-
-    private var times: String? {
-        guard let out = candidate.scheduledOut else { return nil }
-        let originZone = candidate.originTimeZone.flatMap(TimeZone.init(identifier:)) ?? .current
-        let departure = localTime(out, in: originZone)
-        guard let arrival = candidate.scheduledIn else { return departure }
-        let destinationZone = candidate.destinationTimeZone.flatMap(TimeZone.init(identifier:)) ?? .current
-        return "\(departure) – \(localTime(arrival, in: destinationZone))"
+    private func stop(_ code: String?, _ city: String?, _ time: Date?, _ zone: String?) -> FlightStop {
+        .init(code: code ?? "?", city: city, time: time, timeZone: zone.flatMap(TimeZone.init(identifier:)) ?? .current, color: Palette.accent)
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            AirlineMark(code: airlineDesignator(of: candidate.ident), size: 40)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(route).font(.headline).lineLimit(1)
-                HStack(spacing: 4) {
-                    Text(candidate.ident)
-                    if let times {
-                        Text(verbatim: "·")
-                        Text(times).monospacedDigit()
-                    }
+        Button(action: onAdd) {
+            FlightSummaryRow(
+                airlineCode: airlineDesignator(of: candidate.ident),
+                ident: candidate.ident,
+                origin: stop(candidate.origin, candidate.originCity, candidate.scheduledOut, candidate.originTimeZone),
+                destination: stop(candidate.destination, candidate.destinationCity, candidate.scheduledIn, candidate.destinationTimeZone)
+            ) {
+                if isAdding {
+                    ProgressView()
+                } else {
+                    Label("action.add", systemImage: "plus.circle.fill")
+                        .labelStyle(.iconOnly)
+                        .font(.title3)
+                        .foregroundStyle(Palette.accent)
                 }
-                .font(.subheadline)
-                .foregroundStyle(Palette.inkSecondary)
-            }
-            Spacer(minLength: 8)
-            if isAdding {
-                ProgressView()
-            } else {
-                Button("action.add", action: onAdd)
-                    .buttonStyle(.prominent)
             }
         }
-        .padding(.vertical, 2)
+        .tint(.primary)
+        .disabled(isAdding)
     }
 }

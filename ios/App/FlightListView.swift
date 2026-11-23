@@ -99,43 +99,19 @@ private extension View {
 private struct FlightRow: View {
     let flight: Flight
 
-    private var title: String {
-        let origin = flight.snapshot?.origin?.city ?? flight.attributes?.originIata ?? "?"
-        let destination = flight.snapshot?.destination?.city ?? flight.attributes?.destinationIata ?? "?"
-        return "\(origin) – \(destination)"
-    }
-
     var body: some View {
-        HStack(spacing: 12) {
-            AirlineMark(code: airlineDesignator(of: flight.attributes?.ident ?? flight.ident), size: 40)
-            if let p = flight.presentation {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline).lineLimit(1)
-                    HStack(spacing: 4) {
-                        Text(p.attributes.ident)
-                        if let time = p.departure.display {
-                            Text(verbatim: "·")
-                            Text(localDay(time, in: p.departure.timeZone))
-                        }
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.inkSecondary)
-                }
-                Spacer(minLength: 8)
-                VStack(alignment: .trailing, spacing: 2) {
-                    if let time = p.departure.display {
-                        Text(localTime(time, in: p.departure.timeZone))
-                            .font(.headline)
-                            .monospacedDigit()
-                    }
-                    HStack(spacing: 3) {
-                        Image(systemName: p.statusSymbol)
-                        Text(p.shortStatus)
-                    }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(p.tone.color)
-                }
-            } else {
+        if let p = flight.presentation {
+            FlightSummaryRow(
+                airlineCode: p.airlineCode,
+                ident: p.attributes.ident,
+                origin: stop(p.attributes.originIata, flight.snapshot?.origin?.city, p.departure, p),
+                destination: stop(p.attributes.destinationIata, flight.snapshot?.destination?.city, p.arrival, p)
+            ) {
+                trailing(p)
+            }
+        } else {
+            HStack(spacing: 12) {
+                AirlineMark(code: airlineDesignator(of: flight.ident), size: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(flight.ident).font(.headline)
                     Text("list.pending \(flight.date)")
@@ -144,7 +120,30 @@ private struct FlightRow: View {
                 }
                 Spacer(minLength: 0)
             }
+            .padding(.vertical, 2)
         }
-        .padding(.vertical, 2)
+    }
+
+    private func stop(_ code: String, _ city: String?, _ times: FlightPresentation.Times, _ p: FlightPresentation) -> FlightStop {
+        .init(code: code, city: city, time: times.display, timeZone: times.timeZone, color: p.isCancelled ? Palette.inkSecondary : times.tone.color)
+    }
+
+    @ViewBuilder
+    private func trailing(_ p: FlightPresentation) -> some View {
+        if let countdown = p.countdown, !p.isAtGatePhase, countdown.target.timeIntervalSinceNow < 24 * 3600 {
+            HStack(spacing: 4) {
+                Text(countdown.label).foregroundStyle(Palette.inkSecondary)
+                CountdownText(target: countdown.target, fontSize: 15).foregroundStyle(countdown.tone.color)
+            }
+        } else if p.countdown == nil || p.isAtGatePhase {
+            HStack(spacing: 3) {
+                Image(systemName: p.statusSymbol)
+                Text(p.shortStatus)
+            }
+            .fontWeight(.semibold)
+            .foregroundStyle(p.tone.color)
+        } else if let time = p.departure.display {
+            Text(localDay(time, in: p.departure.timeZone)).foregroundStyle(Palette.inkSecondary)
+        }
     }
 }
