@@ -6,6 +6,7 @@ struct FlightStop {
     var time: Date?
     var timeZone: TimeZone
     var color: Color
+    var dayOffset = 0
 }
 
 struct FlightSummaryRow<Trailing: View>: View {
@@ -19,7 +20,7 @@ struct FlightSummaryRow<Trailing: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 AirlineMark(code: airlineCode, size: 18)
-                Text(ident).foregroundStyle(Palette.inkSecondary)
+                Text(ident).foregroundStyle(Palette.inkSecondary).fixedSize()
                 Spacer(minLength: 8)
                 trailing
             }
@@ -27,13 +28,19 @@ struct FlightSummaryRow<Trailing: View>: View {
             Text("route.from_to \(Text(origin.city ?? origin.code).fontWeight(.semibold)) \(Text(destination.city ?? destination.code).fontWeight(.semibold))")
                 .font(.title3)
                 .lineLimit(2)
-            HStack(spacing: 18) {
-                stop(origin, symbol: "arrow.up.right.circle.fill")
-                stop(destination, symbol: "arrow.down.right.circle.fill")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 18) { stops }
+                VStack(alignment: .leading, spacing: 4) { stops }
             }
             .font(.subheadline)
         }
         .padding(.vertical, 6)
+    }
+
+    @ViewBuilder
+    private var stops: some View {
+        stop(origin, symbol: "arrow.up.right.circle.fill")
+        stop(destination, symbol: "arrow.down.right.circle.fill")
     }
 
     private func stop(_ stop: FlightStop, symbol: String) -> some View {
@@ -41,10 +48,13 @@ struct FlightSummaryRow<Trailing: View>: View {
             Image(systemName: symbol).foregroundStyle(stop.color)
             Text(stop.code).foregroundStyle(Palette.inkSecondary)
             if let time = stop.time {
-                Text(localTime(time, in: stop.timeZone))
-                    .fontWeight(.semibold)
-                    .monospacedDigit()
-                    .foregroundStyle(stop.color)
+                HStack(spacing: 1) {
+                    Text(localTime(time, in: stop.timeZone))
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                    DayOffsetMark(days: stop.dayOffset)
+                }
+                .foregroundStyle(stop.color)
             }
         }
     }

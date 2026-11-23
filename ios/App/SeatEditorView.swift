@@ -36,7 +36,7 @@ struct SeatEditorView: View {
                         airlineCode: p.airlineCode,
                         ident: p.attributes.ident,
                         origin: FlightStop(code: p.attributes.originIata, city: flight.snapshot?.origin?.city, time: p.departure.display, timeZone: p.departure.timeZone, color: Palette.accent),
-                        destination: FlightStop(code: p.attributes.destinationIata, city: flight.snapshot?.destination?.city, time: p.arrival.display, timeZone: p.arrival.timeZone, color: Palette.accent)
+                        destination: FlightStop(code: p.attributes.destinationIata, city: flight.snapshot?.destination?.city, time: p.arrival.display, timeZone: p.arrival.timeZone, color: Palette.accent, dayOffset: p.arrivalDayOffset)
                     ) {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.positive)
                     }

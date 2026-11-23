@@ -47,11 +47,12 @@ struct AirlineMark: View {
 
 struct StatusPill: View {
     let flight: FlightPresentation
+    var compact = false
 
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: flight.statusSymbol)
-            Text(flight.status)
+            Text(compact ? flight.shortStatus : flight.status)
         }
         .font(.caption.weight(.semibold))
         .lineLimit(1)
@@ -113,7 +114,15 @@ struct SignView: View {
 
 struct CountdownText: View {
     let target: Date
-    var fontSize: CGFloat = 17
+    var baseSize: CGFloat = 17
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    init(target: Date, fontSize: CGFloat = 17) {
+        self.target = target
+        self.baseSize = fontSize
+    }
+
+    private var fontSize: CGFloat { baseSize * scale }
 
     private static func format() -> Date.ComponentsFormatStyle {
         Date.ComponentsFormatStyle(style: .narrow, locale: Locale(identifier: "en"), fields: [.hour, .minute])
@@ -136,28 +145,75 @@ struct CountdownText: View {
     }
 }
 
+struct CountdownBadge: View {
+    let countdown: FlightPresentation.Countdown
+    var fontSize: CGFloat = 17
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    var body: some View {
+        let circle = fontSize * scale * 1.3
+        HStack(spacing: 6) {
+            Image(systemName: countdown.symbol)
+                .font(.system(size: fontSize * scale * 0.62, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: circle, height: circle)
+                .background(countdown.tone.color, in: Circle())
+                .accessibilityLabel(Text(countdown.label))
+            CountdownText(target: countdown.target, fontSize: fontSize)
+                .foregroundStyle(countdown.tone.color)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct DayOffsetMark: View {
+    let days: Int
+
+    var body: some View {
+        if days != 0 {
+            Text(verbatim: days > 0 ? "+\(days)" : "\(days)")
+                .font(.caption2.weight(.bold))
+                .baselineOffset(6)
+                .accessibilityLabel(Text("a11y.days_later \(days)"))
+        }
+    }
+}
+
 struct AirportTime: View {
     let code: String
     let times: FlightPresentation.Times
     let alignment: HorizontalAlignment
     var colored = true
     var cancelled = false
+    var dayOffset = 0
 
     var body: some View {
         VStack(alignment: alignment, spacing: 1) {
             Text(code).font(.system(size: 24, weight: .bold, design: .rounded))
-            HStack(spacing: 4) {
-                if alignment == .trailing { scheduledStruck }
-                if let display = times.display {
+            ViewThatFits(in: .horizontal) {
+                timeRow(showsScheduled: true)
+                timeRow(showsScheduled: false)
+            }
+            .lineLimit(1)
+            .monospacedDigit()
+        }
+    }
+
+    private func timeRow(showsScheduled: Bool) -> some View {
+        HStack(spacing: 4) {
+            if alignment == .trailing, showsScheduled { scheduledStruck }
+            if let display = times.display {
+                HStack(spacing: 1) {
                     Text(localTime(display, in: times.timeZone))
                         .font(.subheadline.weight(.semibold))
                         .strikethrough(cancelled)
-                        .foregroundStyle(cancelled ? Palette.inkSecondary : colored ? times.tone.color : Palette.accent)
+                    DayOffsetMark(days: dayOffset)
                 }
-                if alignment == .leading { scheduledStruck }
+                .foregroundStyle(cancelled ? Palette.inkSecondary : colored ? times.tone.color : Palette.accent)
             }
-            .monospacedDigit()
+            if alignment == .leading, showsScheduled { scheduledStruck }
         }
+        .fixedSize()
     }
 
     @ViewBuilder
@@ -253,12 +309,7 @@ struct FlightFooter: View {
     @ViewBuilder
     private var leading: some View {
         if let countdown = flight.countdown {
-            HStack(spacing: 4) {
-                Image(systemName: countdown.symbol).foregroundStyle(countdown.tone.color)
-                Text(countdown.label).foregroundStyle(Palette.accent)
-                CountdownText(target: countdown.target, fontSize: 16).foregroundStyle(countdown.tone.color)
-            }
-            .font(.subheadline.weight(.semibold))
+            CountdownBadge(countdown: countdown, fontSize: 17)
         } else if flight.hasLanded {
             Text(LocalizedStringKey(flight.landedLabel))
                 .font(.subheadline.weight(.semibold))
@@ -300,15 +351,26 @@ struct SeatSummary: View {
 
     var body: some View {
         if state.seats != nil || state.boardingGroup != nil {
-            HStack(spacing: 4) {
+            let seats = state.seats?.split(separator: " ").map(String.init) ?? []
+            ViewThatFits(in: .horizontal) {
+                summary(seats: seats.isEmpty ? nil : seats.joined(separator: " "), group: state.boardingGroup)
+                summary(seats: seats.count > 1 ? "\(seats[0]) +\(seats.count - 1)" : seats.first, group: state.boardingGroup)
+                summary(seats: seats.count > 1 ? "\(seats[0]) +\(seats.count - 1)" : seats.first, group: nil)
                 Image(systemName: "carseat.right.fill")
-                if let seats = state.seats { Text(seats).fontWeight(.semibold) }
-                if let group = state.boardingGroup { Text("activity.boarding_group \(group)") }
             }
             .font(.caption)
             .lineLimit(1)
             .foregroundStyle(Palette.inkSecondary)
         }
+    }
+
+    private func summary(seats: String?, group: String?) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "carseat.right.fill")
+            if let seats { Text(verbatim: seats).fontWeight(.semibold) }
+            if let group { Text("activity.boarding_group \(group)") }
+        }
+        .fixedSize()
     }
 }
 
@@ -320,15 +382,15 @@ struct FlightCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 AirlineMark(code: flight.airlineCode)
-                Text(flight.attributes.ident).font(.subheadline.weight(.semibold))
+                Text(flight.attributes.ident).font(.subheadline.weight(.semibold)).fixedSize()
                 SeatSummary(state: flight.state)
                 Spacer(minLength: 8)
-                StatusPill(flight: flight).layoutPriority(1)
+                StatusPill(flight: flight).fixedSize()
             }
             HStack(alignment: .center, spacing: 10) {
                 AirportTime(code: flight.attributes.originIata, times: flight.departure, alignment: .leading, cancelled: flight.isCancelled)
                 RouteLine(flight: flight)
-                AirportTime(code: flight.attributes.destinationIata, times: flight.arrival, alignment: .trailing, cancelled: flight.isCancelled)
+                AirportTime(code: flight.attributes.destinationIata, times: flight.arrival, alignment: .trailing, cancelled: flight.isCancelled, dayOffset: flight.arrivalDayOffset)
             }
             FlightFooter(flight: flight)
             if isStale {

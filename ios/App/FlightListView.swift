@@ -101,14 +101,7 @@ private struct FlightRow: View {
 
     var body: some View {
         if let p = flight.presentation {
-            FlightSummaryRow(
-                airlineCode: p.airlineCode,
-                ident: p.attributes.ident,
-                origin: stop(p.attributes.originIata, flight.snapshot?.origin?.city, p.departure, p),
-                destination: stop(p.attributes.destinationIata, flight.snapshot?.destination?.city, p.arrival, p)
-            ) {
-                trailing(p)
-            }
+            PresentationRow(flight: p, originCity: flight.snapshot?.origin?.city, destinationCity: flight.snapshot?.destination?.city)
         } else {
             HStack(spacing: 12) {
                 AirlineMark(code: airlineDesignator(of: flight.ident), size: 40)
@@ -123,27 +116,43 @@ private struct FlightRow: View {
             .padding(.vertical, 2)
         }
     }
+}
 
-    private func stop(_ code: String, _ city: String?, _ times: FlightPresentation.Times, _ p: FlightPresentation) -> FlightStop {
-        .init(code: code, city: city, time: times.display, timeZone: times.timeZone, color: p.isCancelled ? Palette.inkSecondary : times.tone.color)
+struct PresentationRow: View {
+    let flight: FlightPresentation
+    let originCity: String?
+    let destinationCity: String?
+
+    var body: some View {
+        FlightSummaryRow(
+            airlineCode: flight.airlineCode,
+            ident: flight.attributes.ident,
+            origin: stop(flight.attributes.originIata, originCity, flight.departure),
+            destination: stop(flight.attributes.destinationIata, destinationCity, flight.arrival, dayOffset: flight.arrivalDayOffset)
+        ) {
+            trailing
+        }
+    }
+
+    private func stop(_ code: String, _ city: String?, _ times: FlightPresentation.Times, dayOffset: Int = 0) -> FlightStop {
+        .init(code: code, city: city, time: times.display, timeZone: times.timeZone, color: flight.isCancelled ? Palette.inkSecondary : times.tone.color, dayOffset: dayOffset)
     }
 
     @ViewBuilder
-    private func trailing(_ p: FlightPresentation) -> some View {
-        if let countdown = p.countdown, !p.isAtGatePhase, countdown.target.timeIntervalSinceNow < 24 * 3600 {
-            HStack(spacing: 4) {
-                Text(countdown.label).foregroundStyle(Palette.inkSecondary)
-                CountdownText(target: countdown.target, fontSize: 15).foregroundStyle(countdown.tone.color)
-            }
-        } else if p.countdown == nil || p.isAtGatePhase {
+    private var trailing: some View {
+        if let countdown = flight.countdown, !flight.isAtGatePhase, countdown.target.timeIntervalSinceNow < 24 * 3600 {
+            CountdownBadge(countdown: countdown, fontSize: 15)
+        } else if flight.countdown == nil || flight.isAtGatePhase {
             HStack(spacing: 3) {
-                Image(systemName: p.statusSymbol)
-                Text(p.shortStatus)
+                Image(systemName: flight.statusSymbol)
+                Text(flight.shortStatus)
             }
             .fontWeight(.semibold)
-            .foregroundStyle(p.tone.color)
-        } else if let time = p.departure.display {
-            Text(localDay(time, in: p.departure.timeZone)).foregroundStyle(Palette.inkSecondary)
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(flight.tone.color)
+        } else if let time = flight.departure.display {
+            Text(localDay(time, in: flight.departure.timeZone)).foregroundStyle(Palette.inkSecondary).fixedSize()
         }
     }
 }

@@ -126,6 +126,11 @@ nonisolated struct FlightPresentation {
         )
     }
 
+    var arrivalDayOffset: Int {
+        guard let out = departure.display, let arrival = arrival.display else { return 0 }
+        return dayOffset(from: out, in: departure.timeZone, to: arrival, in: arrival.timeZone)
+    }
+
     var flightInterval: ClosedRange<Date>? {
         guard let off = Self.date(state.actualOff), let on = Self.date(state.estimatedOn), on > off else { return nil }
         return off...on
@@ -201,6 +206,17 @@ nonisolated func airlineDesignator(of ident: String) -> String {
         return String(characters[0...2])
     }
     return String(characters.prefix(2))
+}
+
+nonisolated func dayOffset(from start: Date, in startZone: TimeZone, to end: Date, in endZone: TimeZone) -> Int {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = startZone
+    let first = calendar.dateComponents([.year, .month, .day], from: start)
+    calendar.timeZone = endZone
+    let second = calendar.dateComponents([.year, .month, .day], from: end)
+    calendar.timeZone = .gmt
+    guard let a = calendar.date(from: first), let b = calendar.date(from: second) else { return 0 }
+    return calendar.dateComponents([.day], from: a, to: b).day ?? 0
 }
 
 nonisolated func localDateTime(_ date: Date, in timeZone: TimeZone) -> String {

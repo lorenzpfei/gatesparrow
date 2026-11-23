@@ -292,8 +292,17 @@ struct CandidateRow: View {
     let isAdding: Bool
     let onAdd: () -> Void
 
-    private func stop(_ code: String?, _ city: String?, _ time: Date?, _ zone: String?) -> FlightStop {
-        .init(code: code ?? "?", city: city, time: time, timeZone: zone.flatMap(TimeZone.init(identifier:)) ?? .current, color: Palette.accent)
+    private func zone(_ identifier: String?) -> TimeZone {
+        identifier.flatMap(TimeZone.init(identifier:)) ?? .current
+    }
+
+    private var arrivalDayOffset: Int {
+        guard let out = candidate.scheduledOut, let arrival = candidate.scheduledIn else { return 0 }
+        return dayOffset(from: out, in: zone(candidate.originTimeZone), to: arrival, in: zone(candidate.destinationTimeZone))
+    }
+
+    private func stop(_ code: String?, _ city: String?, _ time: Date?, _ zone: String?, dayOffset: Int = 0) -> FlightStop {
+        .init(code: code ?? "?", city: city, time: time, timeZone: self.zone(zone), color: Palette.accent, dayOffset: dayOffset)
     }
 
     var body: some View {
@@ -302,7 +311,7 @@ struct CandidateRow: View {
                 airlineCode: airlineDesignator(of: candidate.ident),
                 ident: candidate.ident,
                 origin: stop(candidate.origin, candidate.originCity, candidate.scheduledOut, candidate.originTimeZone),
-                destination: stop(candidate.destination, candidate.destinationCity, candidate.scheduledIn, candidate.destinationTimeZone)
+                destination: stop(candidate.destination, candidate.destinationCity, candidate.scheduledIn, candidate.destinationTimeZone, dayOffset: arrivalDayOffset)
             ) {
                 if isAdding {
                     ProgressView()

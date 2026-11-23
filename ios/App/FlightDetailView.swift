@@ -164,7 +164,8 @@ struct FlightDetailView: View {
                 cancelled: p.isCancelled,
                 terminal: p.state.terminalDestination,
                 gate: p.state.gateDestination,
-                sign: p.isArrivalPhase && !p.hasLanded ? p.sign : nil
+                sign: p.isArrivalPhase && !p.hasLanded ? p.sign : nil,
+                dayOffset: p.arrivalDayOffset
             )
             if let belt = p.state.baggageClaim, flight.checkedBags != false {
                 HStack {
@@ -363,6 +364,7 @@ private struct StationView: View {
     let gate: String?
     let sign: FlightPresentation.Sign?
     var previousGate: String? = nil
+    var dayOffset = 0
 
     private var timeLabel: LocalizedStringKey {
         if isActual { return "detail.actual" }
@@ -386,6 +388,9 @@ private struct StationView: View {
                             Text(localTime(display, in: times.timeZone))
                                 .font(.system(size: 34, weight: .bold, design: .rounded))
                                 .strikethrough(cancelled)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                            DayOffsetMark(days: dayOffset)
                         }
                         if times.isLate, !cancelled, let scheduled = times.scheduled {
                             Text(localTime(scheduled, in: times.timeZone))

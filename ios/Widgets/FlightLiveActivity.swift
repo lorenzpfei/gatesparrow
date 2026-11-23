@@ -17,7 +17,7 @@ struct FlightLiveActivity: Widget {
                         .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    AirportTime(code: flight.attributes.destinationIata, times: flight.arrival, alignment: .trailing, cancelled: flight.isCancelled)
+                    AirportTime(code: flight.attributes.destinationIata, times: flight.arrival, alignment: .trailing, cancelled: flight.isCancelled, dayOffset: flight.arrivalDayOffset)
                         .padding(.trailing, 4)
                 }
                 DynamicIslandExpandedRegion(.center) {
@@ -26,7 +26,7 @@ struct FlightLiveActivity: Widget {
                             AirlineMark(code: flight.airlineCode, size: 16)
                             Text(flight.attributes.ident).font(.caption.weight(.semibold))
                         }
-                        StatusPill(flight: flight)
+                        StatusPill(flight: flight, compact: true)
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
@@ -109,11 +109,7 @@ private struct CompactLeading: View {
 
     var body: some View {
         if let countdown = flight.countdown {
-            HStack(spacing: 3) {
-                Image(systemName: countdown.symbol)
-                CountdownText(target: countdown.target, fontSize: 15)
-            }
-            .foregroundStyle(countdown.tone.color)
+            CountdownBadge(countdown: countdown, fontSize: 15)
         } else if flight.isCancelled {
             HStack(spacing: 3) {
                 Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.critical)
@@ -169,3 +165,31 @@ private struct MinimalView: View {
         }
     }
 }
+
+#if DEBUG
+#Preview("Lock screen", as: .content, using: PreviewFlights.worstCase[0].attributes) {
+    FlightLiveActivity()
+} contentStates: {
+    PreviewFlights.demo.state
+    PreviewFlights.worstCase[0].state
+    PreviewFlights.worstCase[1].state
+    PreviewFlights.worstCase[3].state
+    PreviewFlights.worstCase[4].state
+}
+
+#Preview("Island compact", as: .dynamicIsland(.compact), using: PreviewFlights.worstCase[0].attributes) {
+    FlightLiveActivity()
+} contentStates: {
+    PreviewFlights.demo.state
+    PreviewFlights.worstCase[0].state
+    PreviewFlights.worstCase[3].state
+}
+
+#Preview("Island expanded", as: .dynamicIsland(.expanded), using: PreviewFlights.worstCase[0].attributes) {
+    FlightLiveActivity()
+} contentStates: {
+    PreviewFlights.demo.state
+    PreviewFlights.worstCase[0].state
+    PreviewFlights.worstCase[1].state
+}
+#endif
