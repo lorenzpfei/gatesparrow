@@ -25,6 +25,8 @@ export type FlightRow = {
   predicted_delay_minutes: number | null;
   live_activity_start_sent_at: Date | null;
   live_activity_arrival_start_sent_at: Date | null;
+  seats: string[];
+  boarding_group: string | null;
 };
 
 type ActivityRow = {
@@ -82,7 +84,7 @@ export class Tracker {
   async contentState(flight: FlightRow, observation: Observation, now: number): Promise<ContentState> {
     const [changed] = await this.sql`
       select 1 from flight_events where flight_id = ${flight.id} and type = 'gate_origin_changed' and old_value <> 'null'::jsonb limit 1`;
-    return buildContentState(observation, changed !== undefined, now);
+    return buildContentState(observation, changed !== undefined, now, flight.seats, flight.boarding_group);
   }
 
   async ingest(flight: FlightRow, raw: AeroFlight, inboundRaw: AeroFlight | null, now: number): Promise<void> {

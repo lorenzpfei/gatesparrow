@@ -40,6 +40,12 @@ export type AeroFlight = {
   diverted?: boolean;
   registration?: string | null;
   aircraft_type?: string | null;
+  seats_cabin_first?: number | null;
+  seats_cabin_business?: number | null;
+  seats_cabin_coach?: number | null;
+  route_distance?: number | null;
+  filed_airspeed?: number | null;
+  filed_altitude?: number | null;
 };
 
 export type Airport = {
@@ -80,6 +86,12 @@ export type FlightSnapshot = {
   diverted: boolean;
   registration: string | null;
   aircraftType: string | null;
+  seatsFirst: number | null;
+  seatsBusiness: number | null;
+  seatsCoach: number | null;
+  routeDistanceMiles: number | null;
+  filedAirspeedKnots: number | null;
+  filedAltitudeFeet: number | null;
 };
 
 const ms = (iso: string | null): number | null => (iso ? Date.parse(iso) : null);
@@ -94,6 +106,9 @@ const blankToNull = (value: string | null | undefined): string | null => {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
 };
+
+const positive = (value: number | null | undefined): number | null =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 
 const normalizeAirport = (airport: AeroAirport | null | undefined): Airport | null =>
   airport
@@ -137,6 +152,12 @@ export function normalize(raw: AeroFlight): FlightSnapshot {
     diverted: raw.diverted === true,
     registration: blankToNull(raw.registration),
     aircraftType: blankToNull(raw.aircraft_type),
+    seatsFirst: positive(raw.seats_cabin_first),
+    seatsBusiness: positive(raw.seats_cabin_business),
+    seatsCoach: positive(raw.seats_cabin_coach),
+    routeDistanceMiles: positive(raw.route_distance),
+    filedAirspeedKnots: positive(raw.filed_airspeed),
+    filedAltitudeFeet: positive(raw.filed_altitude) === null ? null : raw.filed_altitude! * 100,
   };
 }
 

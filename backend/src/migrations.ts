@@ -105,4 +105,11 @@ create table lookup_cache (
 alter table flights add column live_activity_arrival_start_sent_at timestamptz;
 `,
   },
+  {
+    name: "005_seats",
+    sql: `
+alter table flights add column seats text[] not null default '{}';
+alter table flights add column boarding_group text;
+`,
+  },
 ];

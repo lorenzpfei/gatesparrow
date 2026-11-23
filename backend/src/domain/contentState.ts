@@ -20,6 +20,8 @@ export type ContentState = {
   delayMinutes: number;
   predictedDelayMinutes: number | null;
   progress: number | null;
+  seats: string | null;
+  boardingGroup: string | null;
 };
 
 export type ActivityAttributes = {
@@ -45,7 +47,13 @@ export function flightProgress(s: FlightSnapshot, now: number): number | null {
   return Math.round(Math.min(1, Math.max(0, (now - off) / (on - off))) * 100) / 100;
 }
 
-export function buildContentState(o: Observation, gateOriginChanged: boolean, now: number): ContentState {
+export function buildContentState(
+  o: Observation,
+  gateOriginChanged: boolean,
+  now: number,
+  seats: string[] = [],
+  boardingGroup: string | null = null,
+): ContentState {
   const s = o.snapshot;
   return {
     status: o.state,
@@ -66,6 +74,8 @@ export function buildContentState(o: Observation, gateOriginChanged: boolean, no
     delayMinutes: o.delayMinutes,
     predictedDelayMinutes: o.predictedDelayMinutes,
     progress: flightProgress(s, now),
+    seats: seats.length > 0 ? seats.join(" ") : null,
+    boardingGroup,
   };
 }
 

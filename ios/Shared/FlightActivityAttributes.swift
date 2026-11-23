@@ -21,6 +21,8 @@ nonisolated struct FlightActivityAttributes: ActivityAttributes {
         var delayMinutes: Int
         var predictedDelayMinutes: Int?
         var progress: Double?
+        var seats: String?
+        var boardingGroup: String?
     }
 
     var ident: String

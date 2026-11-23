@@ -280,6 +280,23 @@ struct FlightFooter: View {
     }
 }
 
+struct SeatSummary: View {
+    let state: FlightActivityAttributes.ContentState
+
+    var body: some View {
+        if state.seats != nil || state.boardingGroup != nil {
+            HStack(spacing: 4) {
+                Image(systemName: "carseat.right.fill")
+                if let seats = state.seats { Text(seats).fontWeight(.semibold) }
+                if let group = state.boardingGroup { Text("activity.boarding_group \(group)") }
+            }
+            .font(.caption)
+            .lineLimit(1)
+            .foregroundStyle(Palette.inkSecondary)
+        }
+    }
+}
+
 struct FlightCard: View {
     let flight: FlightPresentation
     var isStale = false
@@ -289,8 +306,9 @@ struct FlightCard: View {
             HStack(spacing: 6) {
                 AirlineMark(code: flight.airlineCode)
                 Text(flight.attributes.ident).font(.subheadline.weight(.semibold))
+                SeatSummary(state: flight.state)
                 Spacer(minLength: 8)
-                StatusPill(flight: flight)
+                StatusPill(flight: flight).layoutPriority(1)
             }
             HStack(alignment: .center, spacing: 10) {
                 AirportTime(code: flight.attributes.originIata, times: flight.departure, alignment: .leading, cancelled: flight.isCancelled)

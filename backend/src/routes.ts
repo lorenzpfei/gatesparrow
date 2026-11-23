@@ -94,6 +94,8 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       attributes: observation ? buildAttributes(flight.id, observation.snapshot) : null,
       contentState: observation ? await tracker.contentState(flight, observation, now) : null,
       liveActivityActive: (await tracker.activeActivities(flight.id)).length > 0,
+      seats: flight.seats,
+      boardingGroup: flight.boarding_group,
     };
   };
 
@@ -166,6 +168,35 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       from flight_events where flight_id = ${flight.id} order by created_at desc, id desc limit 100`;
     return { ...(await present(flight)), events };
   });
+
+  app.patch<{ Params: { id: number }; Body: { seats: string[]; boardingGroup?: string | null } }>(
+    "/flights/:id",
+    {
+      schema: {
+        params: idParam,
+        body: {
+          type: "object",
+          required: ["seats"],
+          properties: {
+            seats: { type: "array", maxItems: 9, items: { type: "string", pattern: "^[0-9]{1,3}[A-Za-z]$" } },
+            boardingGroup: { type: ["string", "null"], maxLength: 20 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const flight = await findFlight(request.params.id);
+      if (!flight) return reply.code(404).send({ error: "not_found" });
+      const seats = [...new Set(request.body.seats.map((seat) => seat.toUpperCase()))];
+      const boardingGroup = request.body.boardingGroup?.trim() || null;
+      const [updated] = await sql<FlightRow[]>`
+        update flights set seats = ${seats}, boarding_group = ${boardingGroup} where id = ${flight.id} returning *`;
+      const now = Date.now();
+      const observation = await tracker.observe(updated!, now);
+      if (observation) await tracker.syncLiveActivity(updated!, observation, null, false, now);
+      return present(updated!);
+    },
+  );
 
   app.delete<{ Params: { id: number } }>("/flights/:id", { schema: { params: idParam } }, async (request, reply) => {
     const flight = await findFlight(request.params.id);

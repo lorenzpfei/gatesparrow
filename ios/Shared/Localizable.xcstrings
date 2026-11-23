@@ -121,6 +121,23 @@
         }
       }
     },
+    "activity.boarding_group %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gruppe %@"
+          }
+        }
+      }
+    },
     "activity.forecast %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -682,6 +699,57 @@
         }
       }
     },
+    "cabin.business %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Business"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Business"
+          }
+        }
+      }
+    },
+    "cabin.economy %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Economy"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Economy"
+          }
+        }
+      }
+    },
+    "cabin.first %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld First"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld First"
+          }
+        }
+      }
+    },
     "countdown.departure": {
       "extractionState": "manual",
       "localizations": {
@@ -784,6 +852,57 @@
         }
       }
     },
+    "detail.cabin_seats": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seats"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sitzplätze"
+          }
+        }
+      }
+    },
+    "detail.cruise_altitude": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cruising altitude"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reiseflughöhe"
+          }
+        }
+      }
+    },
+    "detail.cruise_speed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cruising speed"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reisegeschwindigkeit"
+          }
+        }
+      }
+    },
     "detail.delete.confirm": {
       "extractionState": "manual",
       "localizations": {
@@ -814,6 +933,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abflug"
+          }
+        }
+      }
+    },
+    "detail.distance": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distance"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strecke"
           }
         }
       }
@@ -954,6 +1090,23 @@
         }
       }
     },
+    "detail.my_seat": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My seat"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mein Platz"
+          }
+        }
+      }
+    },
     "detail.pending %@": {
       "extractionState": "manual",
       "localizations": {
@@ -967,6 +1120,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Warte auf Flugdaten für den %@. Flüge erscheinen etwa zwei Tage vor Abflug."
+          }
+        }
+      }
+    },
+    "detail.photo_credit %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photo: %@ · planespotters.net"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foto: %@ · planespotters.net"
           }
         }
       }
@@ -1001,6 +1171,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Geplant"
+          }
+        }
+      }
+    },
+    "detail.seats_add": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add seat and boarding group"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Platz und Boarding-Gruppe eintragen"
+          }
+        }
+      }
+    },
+    "detail.seats_edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bearbeiten"
           }
         }
       }
@@ -1460,6 +1664,159 @@
           "stringUnit": {
             "state": "translated",
             "value": "Flüge"
+          }
+        }
+      }
+    },
+    "seat.aisle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aisle"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gang"
+          }
+        }
+      }
+    },
+    "seat.middle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Middle"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mitte"
+          }
+        }
+      }
+    },
+    "seat.window": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Window"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fenster"
+          }
+        }
+      }
+    },
+    "seats.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Separate several seats with spaces."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mehrere Plätze mit Leerzeichen trennen."
+          }
+        }
+      }
+    },
+    "seats.group": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boarding group"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boarding-Gruppe"
+          }
+        }
+      }
+    },
+    "seats.group_placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. 3"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "z. B. 3"
+          }
+        }
+      }
+    },
+    "seats.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seat numbers look like 12A, up to nine seats."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Platznummern sehen so aus: 12A, höchstens neun Plätze."
+          }
+        }
+      }
+    },
+    "seats.placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. 12A 12B"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "z. B. 12A 12B"
+          }
+        }
+      }
+    },
+    "seats.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seat and boarding"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Platz und Boarding"
           }
         }
       }

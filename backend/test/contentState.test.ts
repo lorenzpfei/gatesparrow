@@ -39,7 +39,7 @@ describe("live activity content-state", () => {
 
   it("matches the Swift ContentState keys and types exactly", () => {
     const swift = swiftProperties(8);
-    const filled = { ...state, actualOut: 1, actualIn: 1, baggageClaim: "14", gateDestination: "D72", terminalDestination: "A", predictedDelayMinutes: 5, progress: 0.5 };
+    const filled = { ...state, actualOut: 1, actualIn: 1, baggageClaim: "14", gateDestination: "D72", terminalDestination: "A", predictedDelayMinutes: 5, progress: 0.5, seats: "12A 12B", boardingGroup: "3" };
     expect(Object.keys(swift).sort()).toEqual(Object.keys(filled).sort());
     for (const [key, value] of Object.entries(filled)) expect(swift[key]?.replace("?", ""), key).toBe(swiftType(value));
 

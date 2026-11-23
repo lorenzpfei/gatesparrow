@@ -14,6 +14,12 @@ struct Flight: Decodable, Identifiable {
         var aircraftType: String?
         var registration: String?
         var statusText: String?
+        var seatsFirst: Int?
+        var seatsBusiness: Int?
+        var seatsCoach: Int?
+        var routeDistanceMiles: Double?
+        var filedAirspeedKnots: Double?
+        var filedAltitudeFeet: Double?
     }
 
     var id: Int
@@ -26,6 +32,8 @@ struct Flight: Decodable, Identifiable {
     var contentState: FlightActivityAttributes.ContentState?
     var liveActivityActive: Bool
     var events: [FlightEvent]?
+    var seats: [String]?
+    var boardingGroup: String?
 
     var presentation: FlightPresentation? {
         guard let attributes, let contentState else { return nil }

@@ -8,6 +8,8 @@ struct FlightDetailView: View {
     @State private var flight: Flight?
     @State private var errorMessage: String?
     @State private var isConfirmingDelete = false
+    @State private var isEditingSeats = false
+    @State private var photo: AircraftPhoto?
 
     var body: some View {
         List {
@@ -19,6 +21,7 @@ struct FlightDetailView: View {
                 if let minutes = p.forecastMinutes {
                     forecast(minutes)
                 }
+                seatsSection(flight)
                 departureSection(flight, p)
                 arrivalSection(flight, p)
                 liveActivitySection(flight)
@@ -54,6 +57,11 @@ struct FlightDetailView: View {
                 }
             }
         }
+        .sheet(isPresented: $isEditingSeats) {
+            if let flight {
+                SeatEditorView(flight: flight) { updated in self.flight = updated }
+            }
+        }
         .refreshable { await load() }
         .task { await load() }
     }
@@ -62,6 +70,9 @@ struct FlightDetailView: View {
         do {
             flight = try await store.client?.flight(id: flightId)
             errorMessage = nil
+            if photo == nil, let registration = flight?.snapshot?.registration {
+                photo = await AircraftPhotoLoader.photo(for: registration)
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -168,14 +179,94 @@ struct FlightDetailView: View {
         }
     }
 
-    @ViewBuilder
-    private func aircraftSection(_ flight: Flight) -> some View {
-        if let snapshot = flight.snapshot, snapshot.aircraftType != nil || snapshot.registration != nil {
-            Section("detail.aircraft") {
-                if let type = snapshot.aircraftType { LabeledContent("detail.aircraft_type", value: type) }
-                if let registration = snapshot.registration { LabeledContent("detail.registration", value: registration) }
+    private func seatsSection(_ flight: Flight) -> some View {
+        Section("detail.my_seat") {
+            ForEach(flight.seats ?? [], id: \.self) { seat in
+                HStack(spacing: 10) {
+                    Image(systemName: "carseat.right.fill").foregroundStyle(Palette.inkSecondary)
+                    Text(seat).font(.system(.title3, design: .rounded).weight(.bold))
+                    if let position = SeatPosition.of(seat, aircraftType: flight.snapshot?.aircraftType) {
+                        Text(position.label).foregroundStyle(Palette.inkSecondary)
+                    }
+                }
+            }
+            if let group = flight.boardingGroup {
+                LabeledContent("seats.group") {
+                    Text(group).font(.system(.body, design: .rounded).weight(.bold)).foregroundStyle(Palette.accent)
+                }
+            }
+            Button(LocalizedStringKey((flight.seats ?? []).isEmpty && flight.boardingGroup == nil ? "detail.seats_add" : "detail.seats_edit"), systemImage: "pencil") {
+                isEditingSeats = true
             }
         }
+    }
+
+    @ViewBuilder
+    private func aircraftSection(_ flight: Flight) -> some View {
+        if let snapshot = flight.snapshot, snapshot.aircraftType != nil || snapshot.registration != nil || photo != nil {
+            Section("detail.aircraft") {
+                if let photo {
+                    VStack(alignment: .leading, spacing: 6) {
+                        AsyncImage(url: photo.thumbnailLarge.src) { image in
+                            image.resizable().scaledToFill()
+                        } placeholder: {
+                            Palette.accentSoft
+                        }
+                        .frame(height: 190)
+                        .frame(maxWidth: .infinity)
+                        .clipped()
+                        Link(destination: photo.link) {
+                            Text("detail.photo_credit \(photo.photographer)")
+                        }
+                        .font(.caption)
+                        .foregroundStyle(Palette.inkSecondary)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+                    }
+                    .listRowInsets(EdgeInsets())
+                }
+                if let type = snapshot.aircraftType {
+                    LabeledContent("detail.aircraft_type", value: AircraftTypes.name(for: type).map { "\($0) · \(type)" } ?? type)
+                }
+                if let registration = snapshot.registration {
+                    LabeledContent("detail.registration", value: registration)
+                }
+                if let cabin = cabinSummary(snapshot) {
+                    LabeledContent("detail.cabin_seats", value: cabin)
+                }
+                if let miles = snapshot.routeDistanceMiles {
+                    LabeledContent("detail.distance", value: Measurement(value: miles, unit: UnitLength.miles).formatted(.measurement(width: .abbreviated, usage: .road)))
+                }
+                if let feet = snapshot.filedAltitudeFeet {
+                    LabeledContent("detail.cruise_altitude", value: altitude(feet))
+                }
+                if let knots = snapshot.filedAirspeedKnots {
+                    LabeledContent("detail.cruise_speed", value: speed(knots))
+                }
+            }
+        }
+    }
+
+    private var usesImperial: Bool { Locale.current.measurementSystem == .us }
+
+    private func altitude(_ feet: Double) -> String {
+        let value = Measurement(value: feet, unit: UnitLength.feet).converted(to: usesImperial ? .feet : .meters)
+        let rounded = Measurement(value: (value.value / 100).rounded() * 100, unit: value.unit)
+        return rounded.formatted(.measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(0))))
+    }
+
+    private func speed(_ knots: Double) -> String {
+        let value = Measurement(value: knots, unit: UnitSpeed.knots).converted(to: usesImperial ? .milesPerHour : .kilometersPerHour)
+        return value.formatted(.measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(0))))
+    }
+
+    private func cabinSummary(_ snapshot: Flight.Snapshot) -> String? {
+        let parts = [
+            snapshot.seatsFirst.map { String(localized: "cabin.first \($0)") },
+            snapshot.seatsBusiness.map { String(localized: "cabin.business \($0)") },
+            snapshot.seatsCoach.map { String(localized: "cabin.economy \($0)") },
+        ].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     @ViewBuilder

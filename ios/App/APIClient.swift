@@ -40,7 +40,7 @@ struct APIClient {
         return decoder
     }()
 
-    private func send(_ method: String, _ path: String, query: String? = nil, body: [String: String]? = nil) async throws -> (Data, Int) {
+    private func send(_ method: String, _ path: String, query: String? = nil, body: (any Encodable)? = nil) async throws -> (Data, Int) {
         var url = baseURL.appending(path: path)
         if let query, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
             components.percentEncodedQuery = query
@@ -92,15 +92,23 @@ struct APIClient {
     }
 
     func registerPushToStartToken(_ token: String) async throws {
-        _ = try await send("POST", "devices/push-to-start-token", body: ["token": token])
+        _ = try await send("POST", "devices/push-to-start-token", body: ["token": token] as [String: String])
     }
 
     func registerDeviceToken(_ token: String) async throws {
-        _ = try await send("POST", "devices/device-token", body: ["token": token])
+        _ = try await send("POST", "devices/device-token", body: ["token": token] as [String: String])
     }
 
     func registerLiveActivity(flightId: Int, activityId: String, pushToken: String) async throws {
-        _ = try await send("POST", "flights/\(flightId)/live-activity", body: ["activityId": activityId, "pushToken": pushToken])
+        _ = try await send("POST", "flights/\(flightId)/live-activity", body: ["activityId": activityId, "pushToken": pushToken] as [String: String])
+    }
+
+    func updateSeats(flightId: Int, seats: [String], boardingGroup: String?) async throws -> Flight {
+        struct Body: Encodable {
+            var seats: [String]
+            var boardingGroup: String?
+        }
+        return try Self.decoder.decode(Flight.self, from: await send("PATCH", "flights/\(flightId)", body: Body(seats: seats, boardingGroup: boardingGroup)).0)
     }
 
     func endLiveActivity(flightId: Int) async throws {
