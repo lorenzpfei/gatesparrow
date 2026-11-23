@@ -49,6 +49,14 @@ describe("normalize", () => {
   });
 });
 
+describe("arrival gate", () => {
+  it("drops an arrival gate that only repeats the departure gate before departure", () => {
+    expect(normalize({ ...base, gate_origin: "H1", gate_destination: "H1" }).gateDestination).toBeNull();
+    expect(normalize({ ...base, gate_origin: "H1", gate_destination: "G28" }).gateDestination).toBe("G28");
+    expect(normalize({ ...base, gate_origin: "H1", gate_destination: "H1", actual_off: "2026-06-15T08:10:00Z" }).gateDestination).toBe("H1");
+  });
+});
+
 describe("displayIdent", () => {
   const operated = normalize({ ...base, ident: "DLA186", ident_iata: "EN186", codeshares_iata: ["AC9543", "LH186"] });
 

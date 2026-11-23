@@ -128,6 +128,10 @@ const normalizeAirport = (airport: AeroAirport | null | undefined): Airport | nu
       }
     : null;
 
+// FlightAware sometimes fills the arrival gate with the departure gate before the flight leaves.
+const copiedOriginGate = (raw: AeroFlight): boolean =>
+  !raw.actual_out && !raw.actual_off && !!blankToNull(raw.gate_destination) && blankToNull(raw.gate_destination) === blankToNull(raw.gate_origin);
+
 export function normalize(raw: AeroFlight): FlightSnapshot {
   return {
     faFlightId: raw.fa_flight_id,
@@ -140,7 +144,7 @@ export function normalize(raw: AeroFlight): FlightSnapshot {
     destination: normalizeAirport(raw.destination),
     gateOrigin: blankToNull(raw.gate_origin),
     terminalOrigin: blankToNull(raw.terminal_origin),
-    gateDestination: blankToNull(raw.gate_destination),
+    gateDestination: copiedOriginGate(raw) ? null : blankToNull(raw.gate_destination),
     terminalDestination: blankToNull(raw.terminal_destination),
     baggageClaim: blankToNull(raw.baggage_claim),
     arrivalExit: null,
