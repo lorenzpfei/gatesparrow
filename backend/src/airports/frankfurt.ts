@@ -30,27 +30,29 @@ function airportFlightId(ident: string, scheduledOut: string | null): string | n
   return `d${day}${match[1]!.toLowerCase()}${match[2]!.padStart(3, "0")}`;
 }
 
-async function fetchStatus(id: string): Promise<string | null> {
+type Entry = { status: string; gate: string | null };
+
+async function fetchEntry(id: string): Promise<Entry | null> {
   const response = await fetch(`${ENDPOINT}?lang=de&id=${id}`, {
     headers: { accept: "application/json", "user-agent": "GateSparrow/1.0 (+https://github.com/lorenzpfei)" },
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!response.ok) throw new Error(`Frankfurt airport responded ${response.status}`);
-  const entry = (await response.json()) as { id?: string; status?: string };
-  return entry.id ? (entry.status ?? "") : null;
+  const entry = (await response.json()) as { id?: string; status?: string; gate?: string };
+  return entry.id ? { status: entry.status ?? "", gate: entry.gate?.trim() || null } : null;
 }
 
 export async function frankfurtGateStatus(
   knownId: string | null,
   enteredIdent: string,
   s: FlightSnapshot,
-): Promise<{ id: string; status: GateStatus | null } | null> {
+): Promise<{ id: string; status: GateStatus | null; gate: string | null } | null> {
   const idents = [displayIdent(enteredIdent, s), s.identIata, ...(s.codesharesIata ?? [])];
   const ids = knownId ? [knownId] : [...new Set(idents.map((ident) => ident && airportFlightId(ident, s.scheduledOut)))];
   for (const id of ids) {
     if (!id) continue;
-    const status = await fetchStatus(id);
-    if (status !== null) return { id, status: statuses[status] ?? null };
+    const entry = await fetchEntry(id);
+    if (entry) return { id, status: statuses[entry.status] ?? null, gate: entry.gate };
   }
   return null;
 }

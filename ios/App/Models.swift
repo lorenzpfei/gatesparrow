@@ -40,6 +40,12 @@ struct Flight: Decodable, Identifiable {
     var events: [FlightEvent]?
     var seats: [String]?
     var boardingGroup: String?
+    var source: DataSource?
+
+    struct DataSource: Decodable {
+        var provider: String
+        var updatedAt: Date?
+    }
 
     var presentation: FlightPresentation? {
         guard let attributes, let contentState else { return nil }

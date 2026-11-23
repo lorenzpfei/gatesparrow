@@ -80,7 +80,7 @@ export function alertFor(
         break;
       case "gate_origin_changed":
       case "gate_destination_changed":
-        if (event.oldValue !== null) {
+        if (event.oldValue !== null && (event.type === "gate_destination_changed" || !next.snapshot.actualOut)) {
           const key = event.type === "gate_origin_changed" ? "alert.gate_origin_changed" : "alert.gate_destination_changed";
           candidates.push({ event, alert: { key, args: [ident, String(event.oldValue), String(event.newValue)] } });
         }

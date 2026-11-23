@@ -124,9 +124,27 @@ struct FlightDetailView: View {
         } header: {
             Text("detail.departure")
         } footer: {
-            if let out = p.departure.scheduled, let arrival = p.arrival.scheduled, arrival > out {
-                Text("detail.flight_time \(Date.ComponentsFormatStyle(style: .abbreviated, fields: [.hour, .minute]).format(out..<arrival))")
+            VStack(alignment: .leading, spacing: 4) {
+                if let out = p.departure.scheduled, let arrival = p.arrival.scheduled, arrival > out {
+                    Text("detail.flight_time \(Date.ComponentsFormatStyle(style: .abbreviated, fields: [.hour, .minute]).format(out..<arrival))")
+                }
+                sourceNote(flight, p)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func sourceNote(_ flight: Flight, _ p: FlightPresentation) -> some View {
+        if let source = flight.source, let updated = source.updatedAt {
+            let time = updated.formatted(date: .omitted, time: .shortened)
+            if source.provider == "frankfurt_airport" {
+                Text("detail.source.frankfurt \(time)")
+            } else {
+                Text("detail.source.flightaware \(time)")
+            }
+        }
+        if p.state.boardingEstimated {
+            Text("detail.source.boarding_estimated")
         }
     }
 

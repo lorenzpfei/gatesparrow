@@ -198,6 +198,12 @@ describe("diff and alerts", () => {
     expect(alertFor(events, next, 0, "LH1234").alert).toEqual({ key: "alert.gate_origin_changed", args: ["LH1234", "A26", "A44"] });
   });
 
+  it("does not alert on a departure gate change once the aircraft has left the gate", () => {
+    const prev = observe({ ...base, actual_out: "2026-06-15T08:01:00Z" }, now);
+    const next = observe({ ...base, actual_out: "2026-06-15T08:01:00Z", gate_origin: "A44" }, now);
+    expect(alertFor(diff(prev, next), next, 0, "LH1234").alert).toBeNull();
+  });
+
   it("does not alert on the first gate assignment", () => {
     const prev = observe({ ...base, gate_origin: null }, now);
     const next = observe(base, now);

@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { resolveFlight, type FlightRow, type Tracker } from "./tracker.ts";
+import { hasLiveAirportData, resolveFlight, type FlightRow, type Tracker } from "./tracker.ts";
 import { BudgetExhaustedError } from "./aeroapi.ts";
 import { buildAttributes } from "./domain/contentState.ts";
 import { invalidateSchedule, tick } from "./scheduler.ts";
@@ -96,6 +96,9 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       liveActivityActive: (await tracker.activeActivities(flight.id)).length > 0,
       seats: flight.seats,
       boardingGroup: flight.boarding_group,
+      source: hasLiveAirportData(flight, now)
+        ? { provider: "frankfurt_airport", updatedAt: flight.gate_status_at }
+        : { provider: "flightaware", updatedAt: (await sql<{ at: Date | null }[]>`select max(fetched_at) as at from flight_snapshots where flight_id = ${flight.id} and kind = 'flight'`)[0]?.at ?? null },
     };
   };
 

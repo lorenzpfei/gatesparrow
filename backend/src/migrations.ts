@@ -120,4 +120,10 @@ alter table flights add column gate_status text;
 alter table flights add column gate_status_at timestamptz;
 `,
   },
+  {
+    name: "007_airport_gate",
+    sql: `
+alter table flights add column airport_gate text;
+`,
+  },
 ];

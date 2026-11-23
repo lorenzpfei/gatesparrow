@@ -54,6 +54,7 @@ export function notificationPayload(alert: Alert) {
     aps: {
       alert: { "title-loc-key": `${alert.key}.title`, "title-loc-args": alert.args, "loc-key": `${alert.key}.body`, "loc-args": alert.args },
       sound: ALERT_SOUND,
+      "interruption-level": "time-sensitive",
     },
   };
 }

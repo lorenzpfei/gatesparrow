@@ -34,6 +34,7 @@ targets:
       path: App/GateSparrow.entitlements
       properties:
         aps-environment: development
+        com.apple.developer.usernotifications.time-sensitive: true
         com.apple.security.application-groups: [group.com.pfeitec.gatesparrow]
     settings:
       base:

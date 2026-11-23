@@ -1,4 +1,5 @@
 import type { FastifyBaseLogger } from "fastify";
+import type postgres from "postgres";
 import type { Sql } from "./db.ts";
 import type { Config } from "./config.ts";
 import { AeroApi, BudgetExhaustedError, monthSpendUsd, budgetLevel } from "./aeroapi.ts";
@@ -9,7 +10,7 @@ import { deriveState, isTerminal, GATE_STATUS_MAX_AGE_MS, type FlightState, type
 import { frankfurtGateStatus, inGateStatusWindow } from "./airports/frankfurt.ts";
 import { nextPollAt, pollInterval, shouldPollInbound, POLL_INTERVALS, type BudgetLevel } from "./domain/pollingPlan.ts";
 import { predictedDelayMinutes } from "./domain/inbound.ts";
-import { alertFor, diff, type Alert, type Observation } from "./domain/diff.ts";
+import { alertFor, diff, type Alert, type FlightEvent, type Observation } from "./domain/diff.ts";
 import { buildAttributes, buildContentState, sameDisplay, type ContentState } from "./domain/contentState.ts";
 
 export type FlightRow = {
@@ -31,6 +32,7 @@ export type FlightRow = {
   airport_flight_id: string | null;
   gate_status: GateStatus | null;
   gate_status_at: Date | null;
+  airport_gate: string | null;
 };
 
 type ActivityRow = {
@@ -47,8 +49,13 @@ const ACTIVITY_MAX_AGE_MS = 450 * MINUTE;
 const ARRIVAL_START_BEFORE_LANDING_MS = 45 * MINUTE;
 const GATE_STATUS_INTERVAL_MS = MINUTE;
 
-const liveGateStatus = (flight: FlightRow, now: number): GateStatus | null =>
-  flight.gate_status_at && now - flight.gate_status_at.getTime() <= GATE_STATUS_MAX_AGE_MS ? flight.gate_status : null;
+export const hasLiveAirportData = (flight: FlightRow, now: number): boolean =>
+  flight.gate_status_at !== null && now - flight.gate_status_at.getTime() <= GATE_STATUS_MAX_AGE_MS;
+
+const liveGateStatus = (flight: FlightRow, now: number): GateStatus | null => (hasLiveAirportData(flight, now) ? flight.gate_status : null);
+
+const withAirportGate = (s: FlightSnapshot, flight: FlightRow, now: number): FlightSnapshot =>
+  hasLiveAirportData(flight, now) && flight.airport_gate && !s.actualOut ? { ...s, gateOrigin: flight.airport_gate } : s;
 
 export class Tracker {
   readonly sql: Sql;
@@ -78,8 +85,9 @@ export class Tracker {
   }
 
   async observe(flight: FlightRow, now: number): Promise<Observation | null> {
-    const snapshot = await this.latestSnapshot(flight.id, "flight");
-    if (!snapshot) return null;
+    const stored = await this.latestSnapshot(flight.id, "flight");
+    if (!stored) return null;
+    const snapshot = withAirportGate(stored, flight, now);
     const inbound = await this.latestSnapshot(flight.id, "inbound");
     const gateStatus = liveGateStatus(flight, now);
     return {
@@ -99,7 +107,7 @@ export class Tracker {
   }
 
   async ingest(flight: FlightRow, raw: AeroFlight, inboundRaw: AeroFlight | null, now: number): Promise<void> {
-    const snapshot = normalize(raw);
+    const snapshot = withAirportGate(normalize(raw), flight, now);
     const previousSnapshot = await this.latestSnapshot(flight.id, "flight");
     const inbound = inboundRaw ? normalize(inboundRaw) : await this.latestSnapshot(flight.id, "inbound");
 
@@ -135,14 +143,7 @@ export class Tracker {
         await tx`insert into flight_snapshots (flight_id, kind, payload, normalized)
           values (${flight.id}, 'inbound', ${tx.json(inboundRaw as never)}, ${tx.json(inbound as never)})`;
       }
-      const ids: number[] = [];
-      for (const event of events) {
-        const [row] = await tx<{ id: number }[]>`
-          insert into flight_events (flight_id, type, old_value, new_value, alert)
-          values (${flight.id}, ${event.type}, ${tx.json(event.oldValue as never)}, ${tx.json(event.newValue as never)}, ${alertedEvents.includes(event)})
-          returning id`;
-        if (row && alertedEvents.includes(event)) ids.push(row.id);
-      }
+      const ids = await insertEvents(tx, flight.id, events, alertedEvents);
       await tx`update flights set
         state = ${next.state},
         inbound_fa_flight_id = ${snapshot.inboundFaFlightId},
@@ -263,12 +264,13 @@ export class Tracker {
     try {
       const faFlightId = flight.fa_flight_id;
       if (!faFlightId) return await this.resolvePending(flight, now);
-      const [latest] = await this.sql<{ normalized: FlightSnapshot; fetched_at: Date }[]>`
-        select normalized, fetched_at from flight_snapshots where flight_id = ${flight.id} and kind = 'flight'
+      const [latest] = await this.sql<{ id: number; normalized: FlightSnapshot; fetched_at: Date }[]>`
+        select id, normalized, fetched_at from flight_snapshots where flight_id = ${flight.id} and kind = 'flight'
         order by fetched_at desc, id desc limit 1`;
       if (latest && inGateStatusWindow(latest.normalized, now)) {
+        const before = flight;
         flight = await this.refreshGateStatus(flight, latest.normalized, now);
-        if (now - latest.fetched_at.getTime() < POLL_INTERVALS.finalHour - 10_000) return await this.applyGateStatus(flight, now);
+        if (now - latest.fetched_at.getTime() < POLL_INTERVALS.finalHour - 10_000) return await this.applyAirportData(before, flight, latest.id, now);
       }
       const raw = await this.aero.flightById(faFlightId);
       if (!raw) {
@@ -292,24 +294,33 @@ export class Tracker {
       const result = await frankfurtGateStatus(flight.airport_flight_id, flight.ident, s);
       if (!result) return flight;
       const at = new Date(now);
-      await this.sql`update flights set airport_flight_id = ${result.id}, gate_status = ${result.status}, gate_status_at = ${at} where id = ${flight.id}`;
-      return { ...flight, airport_flight_id: result.id, gate_status: result.status, gate_status_at: at };
+      await this.sql`update flights set airport_flight_id = ${result.id}, gate_status = ${result.status}, airport_gate = ${result.gate}, gate_status_at = ${at}
+        where id = ${flight.id}`;
+      return { ...flight, airport_flight_id: result.id, gate_status: result.status, airport_gate: result.gate, gate_status_at: at };
     } catch (error) {
       this.log.warn({ err: error, flightId: flight.id }, "airport gate status unavailable");
       return flight;
     }
   }
 
-  private async applyGateStatus(flight: FlightRow, now: number): Promise<void> {
-    const observation = await this.observe(flight, now);
-    if (!observation) return;
-    const changed = observation.state !== flight.state;
-    if (changed) {
-      await this.sql`insert into flight_events (flight_id, type, old_value, new_value)
-        values (${flight.id}, 'status_changed', ${this.sql.json(flight.state)}, ${this.sql.json(observation.state)})`;
-    }
-    await this.sql`update flights set state = ${observation.state}, next_poll_at = ${new Date(now + GATE_STATUS_INTERVAL_MS)} where id = ${flight.id}`;
-    await this.syncLiveActivity({ ...flight, state: observation.state }, observation, null, changed, now);
+  private async applyAirportData(before: FlightRow, flight: FlightRow, snapshotId: number, now: number): Promise<void> {
+    const previous = await this.observe(before, now);
+    const next = await this.observe(flight, now);
+    if (!previous || !next) return;
+    previous.state = before.state;
+    const events = diff(previous, next);
+    const { alert, alertedEvents, alertedDelayMinutes } = alertFor(events, next, flight.alerted_delay_minutes, displayIdent(flight.ident, next.snapshot));
+    const eventIds = await this.sql.begin(async (tx) => {
+      const ids = await insertEvents(tx, flight.id, events, alertedEvents);
+      if (next.snapshot.gateOrigin !== previous.snapshot.gateOrigin) {
+        await tx`update flight_snapshots set normalized = ${tx.json(next.snapshot as never)} where id = ${snapshotId}`;
+      }
+      await tx`update flights set state = ${next.state}, alerted_delay_minutes = ${alertedDelayMinutes},
+        next_poll_at = ${new Date(now + GATE_STATUS_INTERVAL_MS)} where id = ${flight.id}`;
+      return ids;
+    });
+    const sent = await this.syncLiveActivity({ ...flight, state: next.state }, next, alert, previous.state !== next.state, now);
+    if (sent && eventIds.length > 0) await this.sql`update flight_events set pushed = true where id in ${this.sql(eventIds)}`;
   }
 
   private async resolvePending(flight: FlightRow, now: number): Promise<void> {
@@ -340,6 +351,18 @@ export class Tracker {
     this.log.warn({ spentUsd }, "AeroAPI budget exhausted, polling stopped");
     await this.notify({ key: "alert.budget_exhausted", args: [spentUsd.toFixed(2), this.config.aeroApiMonthlyBudgetUsd.toFixed(2)] });
   }
+}
+
+async function insertEvents(sql: postgres.TransactionSql, flightId: number, events: FlightEvent[], alerted: FlightEvent[]): Promise<number[]> {
+  const ids: number[] = [];
+  for (const event of events) {
+    const [row] = await sql<{ id: number }[]>`
+      insert into flight_events (flight_id, type, old_value, new_value, alert)
+      values (${flightId}, ${event.type}, ${sql.json(event.oldValue as never)}, ${sql.json(event.newValue as never)}, ${alerted.includes(event)})
+      returning id`;
+    if (row && alerted.includes(event)) ids.push(row.id);
+  }
+  return ids;
 }
 
 export type Resolution =
