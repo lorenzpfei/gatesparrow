@@ -178,7 +178,7 @@ nonisolated struct FlightPresentation {
         switch state.status {
         case "cancelled": .critical
         case "diverted": .warning
-        case "departed", "airborne": .normal
+        case "gate_closed", "departed", "airborne": .normal
         case "landed", "at_gate", "done": .positive
         default: isDelayed ? .warning : .positive
         }
