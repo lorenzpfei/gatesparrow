@@ -960,13 +960,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Changes"
+            "value": "History"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Änderungen"
+            "value": "Verlauf"
           }
         }
       }
@@ -1103,6 +1103,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mein Platz"
+          }
+        }
+      }
+    },
+    "detail.operated_by": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operated by"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durchgeführt von"
           }
         }
       }
@@ -1460,6 +1477,125 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abflugterminal"
+          }
+        }
+      }
+    },
+    "history.gate_destination_changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrival gate changed"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ankunftsgate geändert"
+          }
+        }
+      }
+    },
+    "history.gate_origin_changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Departure gate changed"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfluggate geändert"
+          }
+        }
+      }
+    },
+    "history.in": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrived at the gate"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Am Gate angekommen"
+          }
+        }
+      }
+    },
+    "history.off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Took off"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestartet"
+          }
+        }
+      }
+    },
+    "history.on": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Landed"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelandet"
+          }
+        }
+      }
+    },
+    "history.out": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left the gate"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gate verlassen"
+          }
+        }
+      }
+    },
+    "history.tracking_started": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tracking started"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verfolgung gestartet"
           }
         }
       }
@@ -1940,6 +2076,23 @@
         }
       }
     },
+    "status.boarding": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boarding"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boarding"
+          }
+        }
+      }
+    },
     "status.boarding_window": {
       "extractionState": "manual",
       "localizations": {
@@ -2038,6 +2191,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Umgeleitet"
+          }
+        }
+      }
+    },
+    "status.gate_closed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gate closed"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gate geschlossen"
           }
         }
       }

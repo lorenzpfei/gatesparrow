@@ -4,7 +4,7 @@ import { resolveFlight, type FlightRow, type Tracker } from "./tracker.ts";
 import { BudgetExhaustedError } from "./aeroapi.ts";
 import { buildAttributes } from "./domain/contentState.ts";
 import { invalidateSchedule, tick } from "./scheduler.ts";
-import { normalize, type AeroFlight } from "./domain/snapshot.ts";
+import { displayIdent, normalize, type AeroFlight } from "./domain/snapshot.ts";
 
 const tokenMatches = (header: string | undefined, expected: string | undefined): boolean => {
   if (!expected) return false;
@@ -18,11 +18,11 @@ const tokenBody = { type: "object", required: ["token"], properties: { token: { 
 
 const LOOKUP_CACHE_MINUTES = 15;
 
-const candidate = (f: AeroFlight) => {
+const candidate = (entered: string) => (f: AeroFlight) => {
   const s = normalize(f);
   return {
     faFlightId: s.faFlightId,
-    ident: s.identIata ?? s.ident,
+    ident: displayIdent(entered, s),
     origin: s.origin?.iata ?? s.origin?.code ?? null,
     destination: s.destination?.iata ?? s.destination?.code ?? null,
     originCity: s.origin?.city ?? null,
@@ -74,7 +74,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       await sql`insert into lookup_cache (fa_flight_id, payload) values (${flight.fa_flight_id}, ${sql.json(flight as never)})
         on conflict (fa_flight_id) do update set payload = excluded.payload, cached_at = now()`;
     }
-    return { candidates: resolution.flights.map(candidate), searchableAt: null };
+    return { candidates: resolution.flights.map(candidate(request.query.ident)), searchableAt: null };
   });
 
   const findFlight = async (id: number) => (await sql<FlightRow[]>`select * from flights where id = ${id}`)[0];
@@ -91,7 +91,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       archived: flight.archived,
       nextPollAt: flight.next_poll_at,
       snapshot: observation?.snapshot ?? null,
-      attributes: observation ? buildAttributes(flight.id, observation.snapshot) : null,
+      attributes: observation ? buildAttributes(flight.id, flight.ident, observation.snapshot) : null,
       contentState: observation ? await tracker.contentState(flight, observation, now) : null,
       liveActivityActive: (await tracker.activeActivities(flight.id)).length > 0,
       seats: flight.seats,
@@ -135,7 +135,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       if (resolution.kind === "too_late") return reply.code(422).send({ error: "flight_too_old" });
 
       const matches = resolution.kind === "found" ? resolution.flights.filter((f) => !faFlightId || f.fa_flight_id === faFlightId) : [];
-      if (matches.length > 1) return reply.code(300).send({ candidates: matches.map(candidate) });
+      if (matches.length > 1) return reply.code(300).send({ candidates: matches.map(candidate(ident)) });
       if (resolution.kind === "found" && matches.length === 0) return reply.code(404).send({ error: "flight_not_found" });
 
       const raw = matches[0] ?? null;

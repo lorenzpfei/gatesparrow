@@ -4,7 +4,7 @@ import type { Config } from "./config.ts";
 import { AeroApi, BudgetExhaustedError, monthSpendUsd, budgetLevel } from "./aeroapi.ts";
 import { Apns, isDeadToken, type PushRequest } from "./push/apns.ts";
 import { endPayload, notificationPayload, startPayload, updatePayload } from "./push/payloads.ts";
-import { normalize, delayMinutes, expectedOutMs, isoToMs, type AeroFlight, type FlightSnapshot } from "./domain/snapshot.ts";
+import { normalize, delayMinutes, displayIdent, expectedOutMs, isoToMs, type AeroFlight, type FlightSnapshot } from "./domain/snapshot.ts";
 import { deriveState, isTerminal, type FlightState } from "./domain/state.ts";
 import { nextPollAt, pollInterval, shouldPollInbound, POLL_INTERVALS, type BudgetLevel } from "./domain/pollingPlan.ts";
 import { predictedDelayMinutes } from "./domain/inbound.ts";
@@ -82,9 +82,10 @@ export class Tracker {
   }
 
   async contentState(flight: FlightRow, observation: Observation, now: number): Promise<ContentState> {
-    const [changed] = await this.sql`
-      select 1 from flight_events where flight_id = ${flight.id} and type = 'gate_origin_changed' and old_value <> 'null'::jsonb limit 1`;
-    return buildContentState(observation, changed !== undefined, now, flight.seats, flight.boarding_group);
+    const [change] = await this.sql<{ old_value: string }[]>`
+      select old_value from flight_events where flight_id = ${flight.id} and type = 'gate_origin_changed' and old_value <> 'null'::jsonb
+      order by id desc limit 1`;
+    return buildContentState(observation, change?.old_value ?? null, now, flight.seats, flight.boarding_group);
   }
 
   async ingest(flight: FlightRow, raw: AeroFlight, inboundRaw: AeroFlight | null, now: number): Promise<void> {
@@ -107,7 +108,7 @@ export class Tracker {
 
     const events = diff(previous, next);
     const { alert, alertedEvents, alertedDelayMinutes } = previous
-      ? alertFor(events, next, flight.alerted_delay_minutes)
+      ? alertFor(events, next, flight.alerted_delay_minutes, displayIdent(flight.ident, snapshot))
       : { alert: null, alertedEvents: [], alertedDelayMinutes: next.delayMinutes };
 
     const { level } = await this.budget();
@@ -191,7 +192,7 @@ export class Tracker {
     const state = await this.contentState(flight, observation, now);
     const interval = pollInterval(observation.snapshot, observation.state, now, "ok") ?? POLL_INTERVALS.finalHour;
     const alertKey = phase === "arrival" ? "alert.live_activity_landing" : "alert.live_activity_started";
-    const payload = startPayload(Math.floor(now / 1000), buildAttributes(flight.id, observation.snapshot), state, now + 2 * interval, alertKey);
+    const payload = startPayload(Math.floor(now / 1000), buildAttributes(flight.id, flight.ident, observation.snapshot), state, now + 2 * interval, alertKey);
     const result = await this.apns.send({ token, pushType: "liveactivity", priority: 10, payload });
     this.log.info({ flightId: flight.id, phase, status: result.status, reason: result.reason }, "push-to-start sent");
     if (result.status === 200 && phase === "arrival") {

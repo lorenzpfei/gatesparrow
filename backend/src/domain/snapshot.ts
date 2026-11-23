@@ -12,6 +12,8 @@ export type AeroFlight = {
   ident: string;
   ident_icao?: string | null;
   ident_iata?: string | null;
+  operator_iata?: string | null;
+  codeshares_iata?: string[] | null;
   fa_flight_id: string;
   inbound_fa_flight_id?: string | null;
   origin?: AeroAirport | null;
@@ -61,6 +63,8 @@ export type FlightSnapshot = {
   faFlightId: string;
   ident: string;
   identIata: string | null;
+  operatorIata: string | null;
+  codesharesIata: string[];
   inboundFaFlightId: string | null;
   origin: Airport | null;
   destination: Airport | null;
@@ -127,6 +131,8 @@ export function normalize(raw: AeroFlight): FlightSnapshot {
     faFlightId: raw.fa_flight_id,
     ident: raw.ident,
     identIata: blankToNull(raw.ident_iata),
+    operatorIata: blankToNull(raw.operator_iata),
+    codesharesIata: raw.codeshares_iata ?? [],
     inboundFaFlightId: blankToNull(raw.inbound_fa_flight_id),
     origin: normalizeAirport(raw.origin),
     destination: normalizeAirport(raw.destination),
@@ -175,6 +181,11 @@ export function delayMinutes(s: FlightSnapshot): number {
     : [ms(s.scheduledOut), ms(s.estimatedOut)];
   if (scheduled === null || expected === null) return 0;
   return Math.round((expected - scheduled) / 60_000);
+}
+
+export function displayIdent(entered: string, s: FlightSnapshot): string {
+  const wanted = entered.toUpperCase();
+  return (s.codesharesIata ?? []).includes(wanted) ? wanted : (s.identIata ?? s.ident);
 }
 
 export { ms as isoToMs };

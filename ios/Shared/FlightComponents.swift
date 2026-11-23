@@ -259,7 +259,13 @@ struct FlightFooter: View {
     @ViewBuilder
     private var caption: some View {
         if flight.gateChanged {
-            Text("label.gate_changed").font(.caption.weight(.semibold)).foregroundStyle(Palette.warning)
+            HStack(spacing: 4) {
+                Text("label.gate_changed").foregroundStyle(Palette.warning)
+                if let previous = flight.previousGate {
+                    Text(previous).strikethrough().foregroundStyle(Palette.inkSecondary)
+                }
+            }
+            .font(.caption.weight(.semibold))
         } else {
             HStack(spacing: 3) {
                 if let terminal = flight.terminal { Text("label.terminal_short \(terminal)") }

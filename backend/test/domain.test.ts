@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalize, delayMinutes, type AeroFlight } from "../src/domain/snapshot.ts";
+import { normalize, delayMinutes, displayIdent, type AeroFlight } from "../src/domain/snapshot.ts";
 import { deriveState } from "../src/domain/state.ts";
 import { nextPollAt, pollInterval, shouldPollInbound } from "../src/domain/pollingPlan.ts";
 import { predictedDelayMinutes } from "../src/domain/inbound.ts";
@@ -48,12 +48,27 @@ describe("normalize", () => {
   });
 });
 
+describe("displayIdent", () => {
+  const operated = normalize({ ...base, ident: "DLA186", ident_iata: "EN186", codeshares_iata: ["AC9543", "LH186"] });
+
+  it("keeps the marketing flight number the traveller entered", () => {
+    expect(displayIdent("lh186", operated)).toBe("LH186");
+  });
+
+  it("falls back to the operating flight number", () => {
+    expect(displayIdent("DLA186", operated)).toBe("EN186");
+  });
+});
+
 describe("deriveState", () => {
   const out = at("2026-06-15T08:00:00Z");
 
   it("walks through the flight phases", () => {
     expect(deriveState(snap(), out - 2 * HOUR)).toBe("scheduled");
     expect(deriveState(snap(), out - 44 * MINUTE)).toBe("boarding_window");
+    expect(deriveState(snap(), out - 30 * MINUTE)).toBe("boarding");
+    expect(deriveState(snap(), out - 15 * MINUTE)).toBe("gate_closed");
+    expect(deriveState(snap(), out + 5 * MINUTE)).toBe("gate_closed");
     expect(deriveState(snap({ actual_out: "2026-06-15T08:01:00Z" }), out)).toBe("departed");
     expect(deriveState(snap({ actual_out: "2026-06-15T08:01:00Z", actual_off: "2026-06-15T08:10:00Z" }), out)).toBe("airborne");
     expect(deriveState(snap({ actual_off: "2026-06-15T08:10:00Z", actual_on: "2026-06-15T09:50:00Z" }), out)).toBe("landed");
@@ -66,6 +81,7 @@ describe("deriveState", () => {
     const delayed = snap({ estimated_out: "2026-06-15T09:00:00Z" });
     expect(deriveState(delayed, out - 30 * MINUTE)).toBe("scheduled");
     expect(deriveState(delayed, out + 20 * MINUTE)).toBe("boarding_window");
+    expect(deriveState(delayed, out + 50 * MINUTE)).toBe("gate_closed");
   });
 
   it("reports cancellation and diversion over the time based phases", () => {
@@ -157,10 +173,14 @@ describe("inbound forecast", () => {
 describe("diff and alerts", () => {
   const now = at("2026-06-15T06:00:00Z");
 
+  it("records the first observation as the start of tracking, not as changes", () => {
+    expect(diff(null, observe(base, now))).toEqual([{ type: "tracking_started", oldValue: null, newValue: null }]);
+  });
+
   it("produces no events when nothing changed, so repeated polls cannot push twice", () => {
     const o = observe(base, now);
     expect(diff(o, o)).toEqual([]);
-    expect(alertFor(diff(o, o), o, 0).alert).toBeNull();
+    expect(alertFor(diff(o, o), o, 0, "LH1234").alert).toBeNull();
   });
 
   it("alerts on a departure gate change with old and new gate", () => {
@@ -168,7 +188,7 @@ describe("diff and alerts", () => {
     const next = observe({ ...base, gate_origin: "A44" }, now);
     const events = diff(prev, next);
     expect(events).toContainEqual({ type: "gate_origin_changed", oldValue: "A26", newValue: "A44" });
-    expect(alertFor(events, next, 0).alert).toEqual({ key: "alert.gate_origin_changed", args: ["LH1234", "A26", "A44"] });
+    expect(alertFor(events, next, 0, "LH1234").alert).toEqual({ key: "alert.gate_origin_changed", args: ["LH1234", "A26", "A44"] });
   });
 
   it("does not alert on the first gate assignment", () => {
@@ -176,12 +196,12 @@ describe("diff and alerts", () => {
     const next = observe(base, now);
     const events = diff(prev, next);
     expect(events.map((e) => e.type)).toContain("gate_origin_changed");
-    expect(alertFor(events, next, 0).alert).toBeNull();
+    expect(alertFor(events, next, 0, "LH1234").alert).toBeNull();
   });
 
   it("alerts once a delay reaches 15 minutes and again only after it moves by another 15", () => {
     const delayed = (minutes: number) => observe({ ...base, estimated_out: new Date(at("2026-06-15T08:00:00Z") + minutes * MINUTE).toISOString() }, now);
-    const step = (from: number, to: number, alerted: number) => alertFor(diff(delayed(from), delayed(to)), delayed(to), alerted);
+    const step = (from: number, to: number, alerted: number) => alertFor(diff(delayed(from), delayed(to)), delayed(to), alerted, "LH1234");
 
     expect(step(0, 10, 0).alert).toBeNull();
     const first = step(10, 20, 0);
@@ -200,7 +220,7 @@ describe("diff and alerts", () => {
       [{ baggage_claim: "14" }, "alert.baggage_claim"],
     ] as const) {
       const next = observe({ ...base, ...change }, now);
-      expect(alertFor(diff(prev, next), next, 0).alert?.key).toBe(key);
+      expect(alertFor(diff(prev, next), next, 0, "LH1234").alert?.key).toBe(key);
     }
   });
 

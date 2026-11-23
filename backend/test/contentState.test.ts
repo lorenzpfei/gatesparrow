@@ -22,7 +22,7 @@ const swiftType = (value: unknown): string => {
 const frames = [...materialize(loadScenario(new URL("../fixtures/scenarios/gate-change.json", import.meta.url).pathname))];
 const airborne = normalize(frames[4]!.flight);
 const now = Date.parse("2026-06-15T09:00:00Z");
-const state = buildContentState({ snapshot: airborne, state: deriveState(airborne, now), delayMinutes: delayMinutes(airborne), predictedDelayMinutes: null }, true, now);
+const state = buildContentState({ snapshot: airborne, state: deriveState(airborne, now), delayMinutes: delayMinutes(airborne), predictedDelayMinutes: null }, "A26", now);
 
 describe("live activity content-state", () => {
   it("encodes dates as integer Unix seconds, never as ActivityKit's 2001 reference date", () => {
@@ -44,12 +44,12 @@ describe("live activity content-state", () => {
     for (const [key, value] of Object.entries(filled)) expect(swift[key]?.replace("?", ""), key).toBe(swiftType(value));
 
     const scheduled = normalize({ ident: "DLH1", fa_flight_id: "x" });
-    const sparse = buildContentState({ snapshot: scheduled, state: "scheduled", delayMinutes: 0, predictedDelayMinutes: null }, false, now);
+    const sparse = buildContentState({ snapshot: scheduled, state: "scheduled", delayMinutes: 0, predictedDelayMinutes: null }, null, now);
     for (const [key, value] of Object.entries(sparse)) if (value === null) expect(swift[key], key).toMatch(/\?$/);
   });
 
   it("matches the Swift static attributes keys and types exactly", () => {
-    const attributes = buildAttributes(42, airborne);
+    const attributes = buildAttributes(42, "LH1234", airborne);
     const swift = swiftProperties(4);
     expect(Object.keys(swift).sort()).toEqual(Object.keys(attributes).sort());
     for (const [key, value] of Object.entries(attributes)) expect(swift[key], key).toBe(swiftType(value));

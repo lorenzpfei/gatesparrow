@@ -1,10 +1,11 @@
-import { isoToMs, type FlightSnapshot } from "./snapshot.ts";
+import { displayIdent, isoToMs, type FlightSnapshot } from "./snapshot.ts";
 import type { Observation } from "./diff.ts";
 
 export type ContentState = {
   status: string;
   gateOrigin: string | null;
   gateOriginChanged: boolean;
+  gateOriginPrevious: string | null;
   terminalOrigin: string | null;
   gateDestination: string | null;
   terminalDestination: string | null;
@@ -49,7 +50,7 @@ export function flightProgress(s: FlightSnapshot, now: number): number | null {
 
 export function buildContentState(
   o: Observation,
-  gateOriginChanged: boolean,
+  previousGateOrigin: string | null,
   now: number,
   seats: string[] = [],
   boardingGroup: string | null = null,
@@ -58,7 +59,8 @@ export function buildContentState(
   return {
     status: o.state,
     gateOrigin: s.gateOrigin,
-    gateOriginChanged,
+    gateOriginChanged: previousGateOrigin !== null,
+    gateOriginPrevious: previousGateOrigin,
     terminalOrigin: s.terminalOrigin,
     gateDestination: s.gateDestination,
     terminalDestination: s.terminalDestination,
@@ -79,10 +81,10 @@ export function buildContentState(
   };
 }
 
-export function buildAttributes(flightId: number, s: FlightSnapshot): ActivityAttributes {
+export function buildAttributes(flightId: number, enteredIdent: string, s: FlightSnapshot): ActivityAttributes {
   const code = (a: FlightSnapshot["origin"]) => a?.iata ?? a?.code ?? "???";
   return {
-    ident: s.identIata ?? s.ident,
+    ident: displayIdent(enteredIdent, s),
     originIata: code(s.origin),
     destinationIata: code(s.destination),
     originTimeZone: s.origin?.timeZone ?? "UTC",

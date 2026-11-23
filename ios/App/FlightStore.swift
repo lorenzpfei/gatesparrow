@@ -6,7 +6,7 @@ import Observation
 final class FlightStore {
     private(set) var settings = SettingsKeychain.load()
     private(set) var flights: [Flight] = []
-    private(set) var isLoading = false
+    private(set) var hasLoaded = false
     var errorMessage: String?
 
     private var pushToStartToken: String?
@@ -27,14 +27,13 @@ final class FlightStore {
 
     func refresh() async {
         guard let client else { return }
-        isLoading = true
-        defer { isLoading = false }
         do {
             flights = try await client.flights()
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
         }
+        hasLoaded = true
         let codes = Set(flights.map { airlineDesignator(of: $0.attributes?.ident ?? $0.ident) })
         if await AirlineLogoLoader.loadMissing(codes) {
             // Logos live on disk, so reassigning is what makes the list redraw with them.

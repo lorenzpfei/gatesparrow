@@ -19,6 +19,10 @@ enum AirlineDirectory {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     }
 
+    static func name(for iata: String) -> String? {
+        all.first { $0.iata == iata }?.name
+    }
+
     static func suggestions(for query: String, limit: Int = 6) -> [Airline] {
         let needle = folded(query.trimmingCharacters(in: .whitespaces))
         guard needle.count >= 2, !needle.contains(where: \.isNumber) else { return [] }

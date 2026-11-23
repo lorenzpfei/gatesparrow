@@ -6,6 +6,7 @@ nonisolated struct FlightActivityAttributes: ActivityAttributes {
         var status: String
         var gateOrigin: String?
         var gateOriginChanged: Bool
+        var gateOriginPrevious: String?
         var terminalOrigin: String?
         var gateDestination: String?
         var terminalDestination: String?

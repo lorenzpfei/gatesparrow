@@ -81,6 +81,8 @@ nonisolated struct FlightPresentation {
     var gate: String? { isArrivalPhase ? state.gateDestination : state.gateOrigin }
     var terminal: String? { isArrivalPhase ? state.terminalDestination : state.terminalOrigin }
     var gateChanged: Bool { !isArrivalPhase && state.gateOriginChanged }
+    var previousGate: String? { gateChanged ? state.gateOriginPrevious : nil }
+    var isAtGatePhase: Bool { ["boarding", "gate_closed"].contains(state.status) }
 
     var sign: Sign? {
         if isCancelled { return nil }
@@ -137,6 +139,8 @@ nonisolated struct FlightPresentation {
         case "airborne": "status.airborne"
         case "landed": "status.landed"
         case "at_gate", "done": "status.at_gate"
+        case "boarding": "status.boarding"
+        case "gate_closed": "status.gate_closed"
         case _ where isDelayed: "status.delayed \(state.delayMinutes)"
         case "boarding_window": "status.boarding_window"
         default: "status.on_time"
@@ -144,7 +148,7 @@ nonisolated struct FlightPresentation {
     }
 
     var shortStatus: LocalizedStringResource {
-        isDelayed && !hasLeftGate && !isCancelled ? "status.delay_short \(state.delayMinutes)" : status
+        isDelayed && !hasLeftGate && !isCancelled && !isAtGatePhase ? "status.delay_short \(state.delayMinutes)" : status
     }
 
     var statusSymbol: String {
@@ -154,6 +158,8 @@ nonisolated struct FlightPresentation {
         case "departed": "airplane.departure"
         case "airborne": "airplane"
         case "landed", "at_gate", "done": "checkmark.circle.fill"
+        case "boarding": "figure.walk"
+        case "gate_closed": "door.left.hand.closed"
         default: isDelayed ? "clock.badge.exclamationmark" : "checkmark.circle.fill"
         }
     }

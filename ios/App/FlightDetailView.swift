@@ -118,7 +118,8 @@ struct FlightDetailView: View {
                 cancelled: p.isCancelled,
                 terminal: p.state.terminalOrigin,
                 gate: p.state.gateOrigin,
-                sign: p.isArrivalPhase ? nil : p.sign
+                sign: p.isArrivalPhase ? nil : p.sign,
+                previousGate: p.previousGate
             )
         } header: {
             Text("detail.departure")
@@ -203,7 +204,8 @@ struct FlightDetailView: View {
 
     @ViewBuilder
     private func aircraftSection(_ flight: Flight) -> some View {
-        if let snapshot = flight.snapshot, snapshot.aircraftType != nil || snapshot.registration != nil || photo != nil {
+        let operatedBy = operatedBy(flight)
+        if let snapshot = flight.snapshot, snapshot.aircraftType != nil || snapshot.registration != nil || photo != nil || operatedBy != nil {
             Section("detail.aircraft") {
                 if let photo {
                     VStack(alignment: .leading, spacing: 6) {
@@ -225,6 +227,9 @@ struct FlightDetailView: View {
                     }
                     .listRowInsets(EdgeInsets())
                 }
+                if let operatedBy {
+                    LabeledContent("detail.operated_by", value: operatedBy)
+                }
                 if let type = snapshot.aircraftType {
                     LabeledContent("detail.aircraft_type", value: AircraftTypes.name(for: type).map { "\($0) · \(type)" } ?? type)
                 }
@@ -245,6 +250,12 @@ struct FlightDetailView: View {
                 }
             }
         }
+    }
+
+    private func operatedBy(_ flight: Flight) -> String? {
+        guard let snapshot = flight.snapshot, let operating = snapshot.identIata, operating != flight.attributes?.ident else { return nil }
+        guard let name = snapshot.operatorIata.flatMap(AirlineDirectory.name(for:)) else { return operating }
+        return "\(name) · \(operating)"
     }
 
     private var usesImperial: Bool { Locale.current.measurementSystem == .us }
@@ -271,23 +282,32 @@ struct FlightDetailView: View {
 
     @ViewBuilder
     private func eventsSection(_ flight: Flight) -> some View {
-        let events = (flight.events ?? []).filter { EventDescription.title(for: $0.type) != nil }
-        if !events.isEmpty {
+        let entries = HistoryEntry.entries(for: flight)
+        if !entries.isEmpty {
             Section("detail.events") {
-                ForEach(events) { event in
+                ForEach(entries) { entry in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Image(systemName: EventDescription.symbol(for: event.type))
-                            .foregroundStyle(Palette.inkSecondary)
+                        Image(systemName: entry.symbol)
+                            .foregroundStyle(entry.tint)
                             .frame(width: 22)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(EventDescription.title(for: event.type)!)
-                                .fontWeight(event.alert ? .semibold : .regular)
-                            if let change = EventDescription.change(event) {
-                                Text(change).font(.subheadline).foregroundStyle(Palette.inkSecondary)
+                            Text(entry.title).fontWeight(entry.emphasized ? .semibold : .regular)
+                            if entry.previous != nil || entry.detail != nil {
+                                HStack(spacing: 4) {
+                                    if let previous = entry.previous {
+                                        Text(previous).strikethrough()
+                                        Image(systemName: "arrow.right").font(.caption2)
+                                    }
+                                    if let detail = entry.detail {
+                                        Text(detail).fontWeight(entry.previous == nil ? .regular : .semibold)
+                                    }
+                                }
+                                .font(.subheadline)
+                                .foregroundStyle(Palette.inkSecondary)
                             }
                         }
                         Spacer()
-                        Text(event.createdAt, format: .dateTime.hour().minute())
+                        Text(entry.date, format: .dateTime.hour().minute())
                             .font(.subheadline)
                             .monospacedDigit()
                             .foregroundStyle(Palette.inkSecondary)
@@ -308,6 +328,7 @@ private struct StationView: View {
     let terminal: String?
     let gate: String?
     let sign: FlightPresentation.Sign?
+    var previousGate: String? = nil
 
     private var timeLabel: LocalizedStringKey {
         if isActual { return "detail.actual" }
@@ -367,9 +388,14 @@ private struct StationView: View {
                         Text(gate ?? "–")
                             .font(.system(size: 22, weight: .bold, design: .rounded))
                     }
-                    Text(LocalizedStringKey(sign?.changed == true ? "label.gate_changed" : "label.gate"))
-                        .font(.caption)
-                        .foregroundStyle(Palette.inkSecondary)
+                    HStack(spacing: 4) {
+                        Text(LocalizedStringKey(sign?.changed == true ? "label.gate_changed" : "label.gate"))
+                        if let previousGate {
+                            Text(previousGate).strikethrough()
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(Palette.inkSecondary)
                 }
             }
         }
@@ -377,43 +403,120 @@ private struct StationView: View {
     }
 }
 
-private enum EventDescription {
-    static func title(for type: String) -> LocalizedStringResource? {
-        switch type {
-        case "gate_origin_changed": "event.gate_origin"
-        case "gate_destination_changed": "event.gate_destination"
-        case "terminal_origin_changed": "event.terminal_origin"
-        case "terminal_destination_changed": "event.terminal_destination"
-        case "baggage_claim_set": "event.baggage_claim"
-        case "delay_changed": "event.delay"
-        case "predicted_delay_changed": "event.forecast"
-        case "cancelled": "status.cancelled"
-        case "diverted": "status.diverted"
-        default: nil
+private struct HistoryEntry: Identifiable {
+    var id: String
+    var date: Date
+    var symbol: String
+    var title: LocalizedStringResource
+    var previous: String?
+    var detail: String?
+    var tint: Color = Palette.inkSecondary
+    var emphasized = false
+
+    static func entries(for flight: Flight) -> [HistoryEntry] {
+        var shownMinutes: [String: Int] = [:]
+        var entries = (flight.events ?? []).reversed().compactMap { entry(for: $0, shownMinutes: &shownMinutes) }
+        let milestones: [(Date?, String, LocalizedStringResource)] = [
+            (flight.snapshot?.actualOut, "arrow.turn.up.right", "history.out"),
+            (flight.snapshot?.actualOff, "airplane.departure", "history.off"),
+            (flight.snapshot?.actualOn, "airplane.arrival", "history.on"),
+            (flight.snapshot?.actualIn, "checkmark.circle", "history.in"),
+        ]
+        for (date, symbol, title) in milestones {
+            if let date {
+                entries.append(HistoryEntry(id: symbol, date: date, symbol: symbol, title: title, tint: Palette.accent, emphasized: true))
+            }
+        }
+        return entries.sorted { $0.date > $1.date }
+    }
+
+    private static func minutes(_ value: JSONScalar) -> Int? {
+        if case .number(let minutes) = value { return Int(minutes) }
+        return nil
+    }
+
+    private static func entry(for event: FlightEvent, shownMinutes: inout [String: Int]) -> HistoryEntry? {
+        let base = HistoryEntry(id: event.id, date: event.createdAt, symbol: "circle", title: "history.tracking_started")
+        let old = event.oldValue.text
+        let new = event.newValue.text
+        switch event.type {
+        case "tracking_started":
+            return with(base) { $0.symbol = "eye" }
+        case "gate_origin_changed", "gate_destination_changed":
+            guard let new else { return nil }
+            let departure = event.type == "gate_origin_changed"
+            guard let old else {
+                return with(base) {
+                    $0.symbol = "signpost.right"
+                    $0.title = departure ? "event.gate_origin" : "event.gate_destination"
+                    $0.detail = new
+                }
+            }
+            return with(base) {
+                $0.symbol = "arrow.left.arrow.right"
+                $0.title = departure ? "history.gate_origin_changed" : "history.gate_destination_changed"
+                $0.previous = old
+                $0.detail = new
+                $0.tint = Palette.warning
+                $0.emphasized = true
+            }
+        case "terminal_origin_changed", "terminal_destination_changed":
+            guard let old, let new else { return nil }
+            return with(base) {
+                $0.symbol = "building.2"
+                $0.title = event.type == "terminal_origin_changed" ? "event.terminal_origin" : "event.terminal_destination"
+                $0.previous = old
+                $0.detail = new
+            }
+        case "baggage_claim_set":
+            guard let new else { return nil }
+            return with(base) {
+                $0.symbol = "suitcase.rolling.fill"
+                $0.title = "event.baggage_claim"
+                $0.previous = old
+                $0.detail = new
+                $0.tint = Palette.accent
+                $0.emphasized = true
+            }
+        case "delay_changed", "predicted_delay_changed":
+            let value = minutes(event.newValue)
+            let baseline = shownMinutes[event.type] ?? minutes(event.oldValue) ?? 0
+            guard abs((value ?? 0) - baseline) >= 5 else { return nil }
+            shownMinutes[event.type] = value ?? 0
+            let forecast = event.type == "predicted_delay_changed"
+            let detail: String = switch value {
+            case let minutes? where minutes > 0: String(localized: "event.minutes \(minutes)")
+            case _ where forecast: String(localized: "event.forecast.none")
+            default: String(localized: "status.on_time")
+            }
+            return with(base) {
+                $0.symbol = forecast ? "clock.badge.questionmark" : "clock"
+                $0.title = forecast ? "event.forecast" : "event.delay"
+                $0.detail = detail
+                $0.tint = !forecast && (value ?? 0) >= 15 ? Palette.warning : Palette.inkSecondary
+            }
+        case "cancelled":
+            return with(base) {
+                $0.symbol = "xmark.circle"
+                $0.title = "status.cancelled"
+                $0.tint = Palette.critical
+                $0.emphasized = true
+            }
+        case "diverted":
+            return with(base) {
+                $0.symbol = "arrow.triangle.branch"
+                $0.title = "status.diverted"
+                $0.tint = Palette.warning
+                $0.emphasized = true
+            }
+        default:
+            return nil
         }
     }
 
-    static func symbol(for type: String) -> String {
-        switch type {
-        case "gate_origin_changed", "gate_destination_changed": "arrow.left.arrow.right"
-        case "terminal_origin_changed", "terminal_destination_changed": "building.2"
-        case "baggage_claim_set": "suitcase.rolling.fill"
-        case "delay_changed": "clock"
-        case "predicted_delay_changed": "clock.badge.questionmark"
-        case "cancelled": "xmark.circle"
-        default: "arrow.triangle.branch"
-        }
-    }
-
-    static func change(_ event: FlightEvent) -> String? {
-        if event.type == "delay_changed" || event.type == "predicted_delay_changed" {
-            guard case .number(let minutes) = event.newValue else { return String(localized: "event.forecast.none") }
-            return String(localized: "event.minutes \(Int(minutes))")
-        }
-        switch (event.oldValue.text, event.newValue.text) {
-        case (let old?, let new?): return "\(old) → \(new)"
-        case (nil, let new?): return new
-        default: return nil
-        }
+    private static func with(_ entry: HistoryEntry, _ change: (inout HistoryEntry) -> Void) -> HistoryEntry {
+        var copy = entry
+        change(&copy)
+        return copy
     }
 }

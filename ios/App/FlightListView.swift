@@ -46,7 +46,9 @@ struct FlightListView: View {
                 Button("settings.title") { isEditingSettings = true }
                     .buttonStyle(.prominent)
             }
-        } else if store.flights.isEmpty && !store.isLoading {
+        } else if store.flights.isEmpty && !store.hasLoaded {
+            ProgressView()
+        } else if store.flights.isEmpty {
             ContentUnavailableView {
                 Label("list.empty.title", systemImage: "airplane")
             } description: {

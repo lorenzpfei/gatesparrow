@@ -9,6 +9,7 @@ export type Observation = {
 };
 
 export type EventType =
+  | "tracking_started"
   | "status_changed"
   | "gate_origin_changed"
   | "terminal_origin_changed"
@@ -37,20 +38,21 @@ const snapshotFields: [EventType, keyof FlightSnapshot][] = [
 ];
 
 export function diff(prev: Observation | null, next: Observation): FlightEvent[] {
+  if (!prev) return [{ type: "tracking_started", oldValue: null, newValue: null }];
   const events: FlightEvent[] = [];
   const push = (type: EventType, oldValue: unknown, newValue: unknown) => {
     if (oldValue !== newValue) events.push({ type, oldValue, newValue });
   };
 
-  push("status_changed", prev?.state ?? null, next.state);
+  push("status_changed", prev.state, next.state);
   for (const [type, key] of snapshotFields) {
     const newValue = next.snapshot[key];
-    if (newValue !== null) push(type, prev?.snapshot[key] ?? null, newValue);
+    if (newValue !== null) push(type, prev.snapshot[key], newValue);
   }
-  push("delay_changed", prev?.delayMinutes ?? 0, next.delayMinutes);
-  push("predicted_delay_changed", prev?.predictedDelayMinutes ?? null, next.predictedDelayMinutes);
-  if (next.snapshot.cancelled && !prev?.snapshot.cancelled) push("cancelled", false, true);
-  if (next.snapshot.diverted && !prev?.snapshot.diverted) push("diverted", false, true);
+  push("delay_changed", prev.delayMinutes, next.delayMinutes);
+  push("predicted_delay_changed", prev.predictedDelayMinutes, next.predictedDelayMinutes);
+  if (next.snapshot.cancelled && !prev.snapshot.cancelled) push("cancelled", false, true);
+  if (next.snapshot.diverted && !prev.snapshot.diverted) push("diverted", false, true);
   return events;
 }
 
@@ -62,8 +64,8 @@ export function alertFor(
   events: FlightEvent[],
   next: Observation,
   alertedDelayMinutes: number,
+  ident: string,
 ): { alert: Alert | null; alertedEvents: FlightEvent[]; alertedDelayMinutes: number } {
-  const ident = next.snapshot.identIata ?? next.snapshot.ident;
   const candidates: { event: FlightEvent; alert: Alert }[] = [];
   let delayBaseline = alertedDelayMinutes;
 

@@ -9,6 +9,12 @@ struct Flight: Decodable, Identifiable {
     }
 
     struct Snapshot: Decodable {
+        var identIata: String?
+        var operatorIata: String?
+        var actualOut: Date?
+        var actualOff: Date?
+        var actualOn: Date?
+        var actualIn: Date?
         var origin: Airport?
         var destination: Airport?
         var aircraftType: String?
