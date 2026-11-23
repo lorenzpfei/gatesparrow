@@ -104,6 +104,40 @@
         }
       }
     },
+    "action.clear": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Löschen"
+          }
+        }
+      }
+    },
+    "action.close": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließen"
+          }
+        }
+      }
+    },
     "action.delete": {
       "extractionState": "manual",
       "localizations": {
@@ -274,36 +308,36 @@
         }
       }
     },
-    "add.footer": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Flight number such as SN2616, or start typing the airline name. Use the local departure date."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Flugnummer wie SN2616, oder tippe den Namen der Airline. Datum ist der lokale Abflugtag."
-          }
-        }
-      }
-    },
     "add.ident.placeholder": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flight number"
+            "value": "Lufthansa or LH123"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flugnummer"
+            "value": "Lufthansa oder LH123"
+          }
+        }
+      }
+    },
+    "add.recent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recently used"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuletzt verwendet"
           }
         }
       }
@@ -325,19 +359,36 @@
         }
       }
     },
-    "add.search": {
+    "add.search_for %@": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Search"
+            "value": "Search %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suchen"
+            "value": "%@ suchen"
+          }
+        }
+      }
+    },
+    "add.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter an airline or flight number"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Airline oder Flugnummer eingeben"
           }
         }
       }

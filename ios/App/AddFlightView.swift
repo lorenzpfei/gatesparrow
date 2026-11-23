@@ -9,14 +9,16 @@ struct AddFlightView: View {
     @State private var isSearching = false
     @State private var addingId: String?
     @State private var errorMessage: String?
-    @State private var fittedHeight: CGFloat = 320
-    @State private var detent = PresentationDetent.height(320)
     @State private var addedFlight: Flight?
     @State private var showsTripDetails = false
     @FocusState private var identFocused: Bool
 
     private var normalizedIdent: String {
         ident.uppercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    private var canSearch: Bool {
+        normalizedIdent.count >= 3 && normalizedIdent.contains(where: \.isNumber)
     }
 
     private var dateString: String {
@@ -27,79 +29,148 @@ struct AddFlightView: View {
         AirlineDirectory.suggestions(for: ident)
     }
 
+    private var recentAirlines: [Airline] {
+        var seen = Set<String>()
+        return store.flights
+            .map { airlineDesignator(of: $0.attributes?.ident ?? $0.ident) }
+            .filter { seen.insert($0).inserted }
+            .compactMap { code in AirlineDirectory.name(for: code).map { Airline(iata: code, name: $0) } }
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("add.ident.placeholder", text: $ident)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .font(.title3.weight(.semibold))
-                        .focused($identFocused)
-                        .onSubmit { Task { await search() } }
-                    DatePicker("add.date", selection: $date, displayedComponents: .date)
-                } footer: {
-                    Text("add.footer")
+            VStack(spacing: 0) {
+                header
+                List {
+                    content
                 }
-
-                if !suggestions.isEmpty {
-                    Section("add.airlines") {
-                        ForEach(suggestions) { airline in
-                            Button {
-                                ident = airline.iata
-                            } label: {
-                                HStack(spacing: 12) {
-                                    AirlineMark(code: airline.iata, size: 28)
-                                    Text(airline.name)
-                                    Spacer()
-                                    Text(airline.iata).foregroundStyle(Palette.inkSecondary)
-                                }
-                            }
-                            .tint(.primary)
-                        }
-                    }
-                }
-
-                if let lookup {
-                    results(lookup)
-                }
-
-                if let errorMessage {
-                    Section {
-                        Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.critical)
-                    }
-                }
+                .listStyle(.plain)
+                .scrollDismissesKeyboard(.interactively)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.top } action: { _, height in
-                fit(to: height)
-            }
-            .navigationTitle("add.title")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("action.cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if isSearching {
-                        ProgressView()
-                    } else {
-                        Button("add.search") { Task { await search() } }
-                            .disabled(normalizedIdent.count < 3 || !normalizedIdent.contains(where: \.isNumber))
-                    }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .onChange(of: ident) { lookup = nil }
             .onChange(of: date) { lookup = nil }
             .onAppear { identFocused = true }
             .navigationDestination(isPresented: $showsTripDetails) {
                 if let addedFlight {
                     SeatEditorView(flight: addedFlight, isAddingFlight: true, onSaved: { _ in finish() }, onClose: finish)
+                        .toolbar(.visible, for: .navigationBar)
                 }
             }
         }
-        .presentationDetents([.height(fittedHeight), .large], selection: $detent)
-        .presentationDragIndicator(.visible)
+        .presentationDetents([.large])
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("add.title").font(.largeTitle.weight(.bold))
+                    Text("add.subtitle").font(.title3).foregroundStyle(Palette.inkSecondary)
+                }
+                Spacer(minLength: 12)
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.title3.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .background(Color(.secondarySystemBackground), in: Circle())
+                }
+                .tint(.primary)
+                .accessibilityLabel(Text("action.close"))
+            }
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").foregroundStyle(Palette.inkSecondary)
+                TextField("add.ident.placeholder", text: $ident)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .focused($identFocused)
+                    .onSubmit { Task { await search() } }
+                if !ident.isEmpty {
+                    Button {
+                        ident = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.inkSecondary)
+                    }
+                    .accessibilityLabel(Text("action.clear"))
+                }
+            }
+            .font(.title3)
+            .padding(.horizontal, 14)
+            .frame(height: 52)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            HStack {
+                Label("add.date", systemImage: "calendar").foregroundStyle(Palette.inkSecondary)
+                Spacer()
+                DatePicker("add.date", selection: $date, displayedComponents: .date).labelsHidden()
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 24)
+        .padding(.bottom, 8)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if canSearch && lookup == nil {
+            Section {
+                Button {
+                    Task { await search() }
+                } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "airplane")
+                            .font(.title3)
+                            .frame(width: 40, height: 40)
+                            .background(Palette.accentSoft, in: Circle())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("add.search_for \(normalizedIdent)").font(.title3)
+                            Text(date, format: .dateTime.weekday(.wide).day().month(.wide)).foregroundStyle(Palette.inkSecondary)
+                        }
+                        Spacer()
+                        if isSearching { ProgressView() }
+                    }
+                    .padding(.vertical, 4)
+                }
+                .tint(.primary)
+                .disabled(isSearching)
+            }
+        }
+        if !suggestions.isEmpty {
+            Section("add.airlines") {
+                ForEach(suggestions) { airlineRow($0) }
+            }
+        } else if ident.isEmpty && !recentAirlines.isEmpty {
+            Section("add.recent") {
+                ForEach(recentAirlines) { airlineRow($0) }
+            }
+        }
+        if let lookup {
+            results(lookup)
+        }
+        if let errorMessage {
+            Section {
+                Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.critical)
+            }
+        }
+    }
+
+    private func airlineRow(_ airline: Airline) -> some View {
+        Button {
+            ident = airline.iata
+            identFocused = true
+        } label: {
+            HStack(spacing: 14) {
+                AirlineMark(code: airline.iata, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(airline.name).font(.title3)
+                    Text(airline.iata).foregroundStyle(Palette.inkSecondary)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+        .tint(.primary)
     }
 
     @ViewBuilder
@@ -141,14 +212,6 @@ struct AddFlightView: View {
         }
     }
 
-    private func fit(to contentHeight: CGFloat) {
-        let height = (contentHeight + 16).rounded()
-        guard abs(height - fittedHeight) > 1 else { return }
-        let isFitted = detent != .large
-        fittedHeight = height
-        if isFitted { detent = .height(height) }
-    }
-
     private func finish() {
         Task { await store.refresh() }
         dismiss()
@@ -163,7 +226,6 @@ struct AddFlightView: View {
             await store.refresh()
             guard case .added(let flight) = result else { return dismiss() }
             addedFlight = flight
-            detent = .large
             showsTripDetails = true
         } catch {
             errorMessage = error.localizedDescription
