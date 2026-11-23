@@ -586,9 +586,9 @@ struct CandidateRow: View {
     }
 
     private func unit(_ minutes: Int) -> Text {
-        if minutes < 60 { return Text("candidate.minutes \(minutes)") }
-        if minutes < 2880 { return Text("candidate.hours \(minutes / 60)") }
-        return Text("candidate.days \(minutes / 1440)")
+        if minutes < 60 { return Text(LocalizedStringKey(minutes == 1 ? "candidate.minute" : "candidate.minutes")) }
+        if minutes < 2880 { return Text(LocalizedStringKey(minutes / 60 == 1 ? "candidate.hour" : "candidate.hours")) }
+        return Text(LocalizedStringKey(minutes / 1440 == 1 ? "candidate.day" : "candidate.days"))
     }
 
     private func statusIcon(_ symbol: String, tint: Color) -> some View {
