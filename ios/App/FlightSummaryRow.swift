@@ -45,7 +45,9 @@ struct FlightSummaryRow<Trailing: View>: View {
 
     private func stop(_ stop: FlightStop, symbol: String) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: symbol).foregroundStyle(stop.color)
+            Image(systemName: symbol)
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, stop.color)
             Text(stop.code).foregroundStyle(Palette.inkSecondary)
             if let time = stop.time {
                 HStack(spacing: 1) {

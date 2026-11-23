@@ -34,6 +34,8 @@ const candidate = (entered: string) => (f: AeroFlight) => {
     expectedOut: s.actualOut ?? s.estimatedOut,
     expectedIn: s.actualIn ?? s.estimatedIn ?? s.estimatedOn,
     cancelled: s.cancelled,
+    departed: s.actualOut !== null || s.actualOff !== null,
+    arrived: s.actualOn !== null || s.actualIn !== null,
   };
 };
 

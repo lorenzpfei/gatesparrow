@@ -106,6 +106,8 @@ struct FlightCandidate: Decodable, Identifiable {
     var expectedOut: Date?
     var expectedIn: Date?
     var cancelled: Bool?
+    var departed: Bool?
+    var arrived: Bool?
 
     var id: String { faFlightId }
 }

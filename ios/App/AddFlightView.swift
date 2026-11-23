@@ -519,8 +519,12 @@ struct CandidateRow: View {
         .init(scheduled: candidate.scheduledIn, expected: candidate.expectedIn, timeZone: zone(candidate.destinationTimeZone))
     }
 
+    private var isCancelled: Bool { candidate.cancelled == true }
+    private var hasArrived: Bool { candidate.arrived == true }
+    private var hasDeparted: Bool { candidate.departed == true }
+
     private func stop(_ code: String?, _ city: String?, _ times: FlightPresentation.Times, dayOffset: Int = 0) -> FlightStop {
-        let color = candidate.cancelled == true ? Palette.critical : times.tone.color
+        let color = isCancelled ? Palette.critical : times.tone.color
         return .init(code: code ?? "?", city: city, time: times.display, timeZone: times.timeZone, color: color, dayOffset: dayOffset)
     }
 
@@ -531,25 +535,95 @@ struct CandidateRow: View {
             arrival.display.map { dayOffset(from: out, in: departure.timeZone, to: $0, in: arrival.timeZone) }
         } ?? 0
         Button(action: onAdd) {
-            FlightSummaryRow(
-                airlineCode: airlineDesignator(of: candidate.ident),
-                ident: candidate.ident,
-                origin: stop(candidate.origin, candidate.originCity, departure),
-                destination: stop(candidate.destination, candidate.destinationCity, arrival, dayOffset: offset)
-            ) {
-                if isAdding {
-                    ProgressView()
-                } else if candidate.cancelled == true {
-                    Text("status.cancelled").fontWeight(.semibold).foregroundStyle(Palette.critical)
-                } else {
-                    Label("action.add", systemImage: "plus.circle.fill")
-                        .labelStyle(.iconOnly)
-                        .font(.title3)
-                        .foregroundStyle(Palette.accent)
+            HStack(spacing: 12) {
+                statusColumn(departure)
+                    .frame(width: 72)
+                FlightSummaryRow(
+                    airlineCode: airlineDesignator(of: candidate.ident),
+                    ident: candidate.ident,
+                    origin: stop(candidate.origin, candidate.originCity, departure),
+                    destination: stop(candidate.destination, candidate.destinationCity, arrival, dayOffset: offset)
+                ) {
+                    if isAdding {
+                        ProgressView()
+                    } else {
+                        punctuality(departure: departure, arrival: arrival)
+                    }
                 }
             }
         }
         .tint(.primary)
         .disabled(isAdding)
+    }
+
+    @ViewBuilder
+    private func statusColumn(_ departure: FlightPresentation.Times) -> some View {
+        VStack(spacing: 4) {
+            if isCancelled {
+                statusIcon("xmark", tint: Palette.critical)
+                statusLabel("candidate.cancelled")
+            } else if hasArrived {
+                statusIcon("checkmark", tint: Palette.inkSecondary)
+                statusLabel("candidate.arrived")
+            } else if hasDeparted {
+                statusIcon("airplane", tint: Palette.inkSecondary)
+                statusLabel("candidate.in_air")
+            } else if let out = departure.display {
+                let minutes = max(0, Int(out.timeIntervalSinceNow / 60))
+                Text(verbatim: "\(minutes < 60 ? minutes : minutes < 2880 ? minutes / 60 : minutes / 1440)")
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                unit(minutes)
+                    .font(.caption.weight(.medium))
+                    .textCase(.uppercase)
+                    .foregroundStyle(Palette.inkSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+        }
+    }
+
+    private func unit(_ minutes: Int) -> Text {
+        if minutes < 60 { return Text("candidate.minutes \(minutes)") }
+        if minutes < 2880 { return Text("candidate.hours \(minutes / 60)") }
+        return Text("candidate.days \(minutes / 1440)")
+    }
+
+    private func statusIcon(_ symbol: String, tint: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.title3.weight(.bold))
+            .foregroundStyle(tint)
+            .frame(width: 40, height: 40)
+            .background(Palette.accentSoft, in: Circle())
+    }
+
+    private func statusLabel(_ key: LocalizedStringKey) -> some View {
+        Text(key)
+            .font(.caption.weight(.medium))
+            .textCase(.uppercase)
+            .foregroundStyle(Palette.inkSecondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+    }
+
+    private func punctuality(departure: FlightPresentation.Times, arrival: FlightPresentation.Times) -> some View {
+        let reference = hasArrived ? arrival : departure
+        let label: LocalizedStringKey = hasArrived ? "candidate.arrived_label" : hasDeparted ? "candidate.departed_label" : "candidate.departs_label"
+        return HStack(spacing: 4) {
+            if isCancelled {
+                Text("status.cancelled").fontWeight(.semibold).foregroundStyle(Palette.critical)
+            } else {
+                Text(label).foregroundStyle(Palette.inkSecondary)
+                if let late = reference.lateMinutes {
+                    Text("candidate.late \(late)").fontWeight(.semibold).foregroundStyle(reference.tone.color)
+                } else {
+                    Text("candidate.on_time").fontWeight(.semibold).foregroundStyle(Palette.positive)
+                }
+            }
+        }
+        .lineLimit(1)
+        .fixedSize()
     }
 }
