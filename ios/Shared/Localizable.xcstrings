@@ -1413,6 +1413,23 @@
         }
       }
     },
+    "detail.source.airport %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live data from %1$@ airport, updated %2$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live-Daten vom Flughafen %1$@, Stand %2$@"
+          }
+        }
+      }
+    },
     "detail.source.boarding_estimated": {
       "extractionState": "manual",
       "localizations": {
@@ -1443,23 +1460,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gate von FlightAware, Stand %@"
-          }
-        }
-      }
-    },
-    "detail.source.frankfurt %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gate and boarding status live from Frankfurt Airport, updated %@"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gate und Boarding live vom Flughafen Frankfurt, Stand %@"
           }
         }
       }

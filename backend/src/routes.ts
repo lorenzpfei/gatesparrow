@@ -98,7 +98,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       boardingGroup: flight.boarding_group,
       checkedBags: flight.checked_bags,
       source: hasLiveAirportData(flight, now)
-        ? { provider: "frankfurt_airport", updatedAt: flight.gate_status_at }
+        ? { provider: "airport", updatedAt: flight.gate_status_at }
         : { provider: "flightaware", updatedAt: (await sql<{ at: Date | null }[]>`select max(fetched_at) as at from flight_snapshots where flight_id = ${flight.id} and kind = 'flight'`)[0]?.at ?? null },
     };
   };

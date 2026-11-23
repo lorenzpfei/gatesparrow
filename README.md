@@ -69,6 +69,27 @@ Scenarios in `backend/fixtures/scenarios` are synthetic, modelled on the AeroAPI
 
 A typical two-hour flight added a few days ahead costs about 90 polls plus about 20 inbound polls, roughly $0.55. The $5 monthly credit covers around eight such flights.
 
+### Airport data
+
+AeroAPI has no boarding status and reports gates and baggage belts with a delay, if at all. For the airports below, the backend also reads the airport's own flight board: every minute from 60 min before departure until the aircraft leaves the gate, and from 60 min before landing until 60 min after gate arrival. These calls are free and do not count against the AeroAPI budget. Airport data overrides AeroAPI while it is less than 10 minutes old. Everywhere else, and whenever an airport source fails, the app falls back to AeroAPI and estimates boarding from the departure time (starts 30 min, gate closes 15 min before), labelled as an estimate.
+
+| Airport | Source | Departure gate | Gate and boarding status | Baggage belt | Exit | Bags on the belt |
+|---|---|---|---|---|---|---|
+| FRA Frankfurt | frankfurt-airport.com, website JSON | ✓ | gate open, boarding, gate closed, left the gate | ✓, often during approach | ✓ | ✓ |
+| MEX Mexico City | aicm.com.mx, HTML board | ✓ | gate closed | – | – | – |
+| GDL Guadalajara | aeropuertosgap.com.mx, HTML flight search | ✓ | boarding (including last call), departed | ✓ | – | – |
+| SJD Los Cabos | aeropuertosgap.com.mx, HTML flight search | ✓ | boarding (including last call), departed | ✓ | – | – |
+| CUN Cancún | asur.com.mx, JSON | – | go to gate (shown as gate open), departed | – | – | – |
+
+Raw values the sources are mapped from, in `backend/src/airports/`:
+
+- FRA: `Gate offen`, `Boarding`, `Geschlossen`, `Position verlassen`, `Gestartet`; arrivals `Gepäckausgabe` for bags on the belt. The per-flight URL sits behind an edge cache of several minutes, so requests add a per-minute parameter.
+- MEX: `CERRADO`. The board also shows `A TIEMPO`, `DEMORADO` and `ATERRIZO`, which AeroAPI already covers.
+- GDL, SJD: `BRD`, `LSC` (last call), `OPE`. Flights are searched as `AM 211`, with a space.
+- CUN: `Ir a puerta`, `Despegado`. The API has no gate and no baggage belt.
+
+None of these are official, documented APIs. They are the data behind the public flight boards and can change without notice; a failing source only logs a warning. Fraport's developer portal (`developer.fraport.de`) was unreachable at the time of writing.
+
 ### API
 
 All routes except `/health` and `/internal/tick` need `Authorization: Bearer $API_BEARER_TOKEN`.

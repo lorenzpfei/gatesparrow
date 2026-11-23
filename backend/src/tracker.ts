@@ -7,7 +7,7 @@ import { Apns, isDeadToken, type PushRequest } from "./push/apns.ts";
 import { endPayload, notificationPayload, startPayload, updatePayload } from "./push/payloads.ts";
 import { normalize, delayMinutes, displayIdent, expectedOutMs, isoToMs, type AeroFlight, type FlightSnapshot } from "./domain/snapshot.ts";
 import { deriveState, isTerminal, GATE_STATUS_MAX_AGE_MS, type FlightState, type GateStatus } from "./domain/state.ts";
-import { frankfurtArrival, frankfurtDeparture, inArrivalWindow, inDepartureWindow } from "./airports/frankfurt.ts";
+import { airportArrival, airportDeparture, inArrivalWindow, inDepartureWindow } from "./airports/index.ts";
 import { nextPollAt, pollInterval, shouldPollInbound, POLL_INTERVALS, type BudgetLevel } from "./domain/pollingPlan.ts";
 import { predictedDelayMinutes } from "./domain/inbound.ts";
 import { alertFor, diff, type Alert, type FlightEvent, type Observation } from "./domain/diff.ts";
@@ -318,7 +318,7 @@ export class Tracker {
     let result = flight;
     try {
       if (inDepartureWindow(s, now)) {
-        const departure = await frankfurtDeparture(flight.airport_flight_id, flight.ident, s);
+        const departure = await airportDeparture(flight.airport_flight_id, flight.ident, s);
         if (departure) {
           await this.sql`update flights set airport_flight_id = ${departure.id}, gate_status = ${departure.status}, airport_gate = ${departure.gate},
             gate_status_at = ${at} where id = ${flight.id}`;
@@ -326,7 +326,7 @@ export class Tracker {
         }
       }
       if (inArrivalWindow(s, now)) {
-        const arrival = await frankfurtArrival(flight.arrival_airport_flight_id, flight.ident, s);
+        const arrival = await airportArrival(flight.arrival_airport_flight_id, flight.ident, s);
         if (arrival) {
           await this.sql`update flights set arrival_airport_flight_id = ${arrival.id}, arrival_belt = ${arrival.belt}, arrival_exit = ${arrival.exit},
             baggage_delivering = ${arrival.baggageDelivering}, arrival_data_at = ${at} where id = ${flight.id}`;
