@@ -16,22 +16,23 @@ struct AirportRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             AirportFlag(airport: airport)
             VStack(alignment: .leading, spacing: 2) {
-                Text(highlighted(airport.name)).font(.title3).lineLimit(2)
+                Text(highlighted(airport.name)).lineLimit(2)
                 Text(highlighted([airport.iata, airport.icao, airport.city].compactMap { $0 }.joined(separator: " · ")))
+                    .font(.subheadline)
                     .foregroundStyle(Palette.inkSecondary)
                     .lineLimit(1)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
     }
 }
 
 struct AirportFlag: View {
     let airport: AirportInfo
-    var size: CGFloat = 40
+    var size: CGFloat = 32
 
     var body: some View {
         Group {
@@ -42,7 +43,7 @@ struct AirportFlag: View {
                     .frame(width: size, height: size)
             } else {
                 Image(systemName: "building.2")
-                    .font(.title3)
+                    .font(.body)
                     .frame(width: size, height: size)
                     .background(Palette.accentSoft)
             }
@@ -56,9 +57,9 @@ struct AirportFlag: View {
 struct ReturnBadge: View {
     var body: some View {
         Image(systemName: "return")
-            .font(.body.weight(.medium))
+            .font(.subheadline.weight(.medium))
             .foregroundStyle(Palette.inkSecondary)
-            .frame(width: 44, height: 30)
+            .frame(width: 38, height: 26)
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.inkSecondary.opacity(0.5), lineWidth: 1))
             .accessibilityHidden(true)
     }

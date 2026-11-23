@@ -75,10 +75,11 @@ struct CalendarImportView: View {
 
     private func row(_ flight: CalendarFlight) -> some View {
         HStack(spacing: 14) {
-            AirlineMark(code: airlineDesignator(of: flight.ident), size: 40)
+            AirlineMark(code: airlineDesignator(of: flight.ident), size: 32)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: flight.ident).font(.title3.weight(.semibold))
+                Text(verbatim: flight.ident).font(.body.weight(.semibold))
                 Text(flight.start, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+                    .font(.subheadline)
                     .foregroundStyle(Palette.inkSecondary)
                 if !flight.title.isEmpty {
                     Text(verbatim: flight.title).font(.footnote).foregroundStyle(Palette.inkSecondary).lineLimit(1)
@@ -100,7 +101,7 @@ struct CalendarImportView: View {
                 .disabled(addingId != nil)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
     }
 
     private func load() async {

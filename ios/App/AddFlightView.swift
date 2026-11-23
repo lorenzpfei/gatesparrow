@@ -25,6 +25,8 @@ struct AddFlightView: View {
     @State private var routeDate: Date?
     @State private var routeLookup: FlightLookup?
     @State private var showsDatePicker = false
+    @State private var suggestions: [Airline] = []
+    @State private var airportSuggestions: [AirportInfo] = []
     @FocusState private var identFocused: Bool
 
     private var stage: Stage {
@@ -45,13 +47,6 @@ struct AddFlightView: View {
         date.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
     }
 
-    private var suggestions: [Airline] {
-        AirlineDirectory.suggestions(for: ident)
-    }
-
-    private var airportSuggestions: [AirportInfo] {
-        AirportDirectory.suggestions(for: ident, limit: stage == .start ? 4 : 8)
-    }
 
     private var recentAirlines: [Airline] {
         var seen = Set<String>()
@@ -100,7 +95,11 @@ struct AddFlightView: View {
                 .scrollDismissesKeyboard(.interactively)
             }
             .toolbar(.hidden, for: .navigationBar)
-            .onChange(of: ident) { lookup = nil }
+            .onChange(of: ident) {
+                lookup = nil
+                suggestions = stage == .start ? AirlineDirectory.suggestions(for: ident) : []
+                airportSuggestions = AirportDirectory.suggestions(for: ident, limit: stage == .start ? 4 : 8)
+            }
             .onChange(of: date) { lookup = nil }
             .onAppear { identFocused = true }
             .navigationDestination(for: AddStep.self) { step in
@@ -122,16 +121,16 @@ struct AddFlightView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("add.title").font(.largeTitle.weight(.bold))
-                    Text(subtitle).font(.title3).foregroundStyle(Palette.inkSecondary)
+                    Text("add.title").font(.title.weight(.bold))
+                    Text(subtitle).font(.subheadline).foregroundStyle(Palette.inkSecondary)
                 }
                 Spacer(minLength: 12)
                 Button {
                     dismiss()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.title3.weight(.semibold))
-                        .frame(width: 44, height: 44)
+                        .font(.body.weight(.semibold))
+                        .frame(width: 36, height: 36)
                         .background(Color(.secondarySystemBackground), in: Circle())
                 }
                 .tint(.primary)
@@ -147,8 +146,8 @@ struct AddFlightView: View {
                     Spacer(minLength: 0)
                 }
             }
-            .font(.title3)
-            .frame(height: 52)
+            .font(.body)
+            .frame(height: 44)
             if stage == .start {
                 HStack {
                     Label("add.date", systemImage: "calendar").foregroundStyle(Palette.inkSecondary)
@@ -209,16 +208,16 @@ struct AddFlightView: View {
                 Button {
                     Task { await search() }
                 } label: {
-                    HStack(spacing: 14) {
+                    HStack(spacing: 12) {
                         iconCircle("airplane")
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("add.search_for \(normalizedIdent)").font(.title3)
-                            Text(date, format: .dateTime.weekday(.wide).day().month(.wide)).foregroundStyle(Palette.inkSecondary)
+                            Text("add.search_for \(normalizedIdent)").font(.body)
+                            Text(date, format: .dateTime.weekday(.wide).day().month(.wide)).font(.subheadline).foregroundStyle(Palette.inkSecondary)
                         }
                         Spacer()
                         if isSearching { ProgressView() }
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 2)
                 }
                 .tint(.primary)
                 .disabled(isSearching)
@@ -281,27 +280,27 @@ struct AddFlightView: View {
             Button {
                 selectRouteDate(day)
             } label: {
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     iconCircle(offset == 0 ? "calendar" : "calendar.badge.clock")
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(LocalizedStringKey(["route.today", "route.tomorrow", "route.day_after"][offset])).font(.title3)
-                        Text(day, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated)).foregroundStyle(Palette.inkSecondary)
+                        Text(LocalizedStringKey(["route.today", "route.tomorrow", "route.day_after"][offset])).font(.body)
+                        Text(day, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated)).font(.subheadline).foregroundStyle(Palette.inkSecondary)
                     }
                     Spacer()
                     if offset == 0 { ReturnBadge() }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 2)
             }
             .tint(.primary)
         }
         Button {
             showsDatePicker.toggle()
         } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 iconCircle("calendar.day.timeline.left")
-                Text("route.other_date").font(.title3)
+                Text("route.other_date").font(.body)
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 2)
         }
         .tint(.primary)
         if showsDatePicker {
@@ -332,17 +331,17 @@ struct AddFlightView: View {
 
     private func iconCircle(_ symbol: String) -> some View {
         Image(systemName: symbol)
-            .font(.title3)
-            .frame(width: 40, height: 40)
+            .font(.body)
+            .frame(width: 32, height: 32)
             .background(Palette.accentSoft, in: Circle())
     }
 
     private func moreRow(_ title: LocalizedStringKey, symbol: String) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             iconCircle(symbol)
-            Text(title).font(.title3)
+            Text(title).font(.body)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
     }
 
     private func airportButton(_ airport: AirportInfo, isFirst: Bool) -> some View {
@@ -363,14 +362,14 @@ struct AddFlightView: View {
             ident = airline.iata
             identFocused = true
         } label: {
-            HStack(spacing: 14) {
-                AirlineMark(code: airline.iata, size: 40)
+            HStack(spacing: 12) {
+                AirlineMark(code: airline.iata, size: 32)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(airline.name).font(.title3)
-                    Text(airline.iata).foregroundStyle(Palette.inkSecondary)
+                    Text(airline.name).font(.body)
+                    Text(airline.iata).font(.subheadline).foregroundStyle(Palette.inkSecondary)
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 2)
         }
         .tint(.primary)
     }
@@ -512,25 +511,36 @@ struct CandidateRow: View {
         identifier.flatMap(TimeZone.init(identifier:)) ?? .current
     }
 
-    private var arrivalDayOffset: Int {
-        guard let out = candidate.scheduledOut, let arrival = candidate.scheduledIn else { return 0 }
-        return dayOffset(from: out, in: zone(candidate.originTimeZone), to: arrival, in: zone(candidate.destinationTimeZone))
+    private var departure: FlightPresentation.Times {
+        .init(scheduled: candidate.scheduledOut, expected: candidate.expectedOut, timeZone: zone(candidate.originTimeZone))
     }
 
-    private func stop(_ code: String?, _ city: String?, _ time: Date?, _ zone: String?, dayOffset: Int = 0) -> FlightStop {
-        .init(code: code ?? "?", city: city, time: time, timeZone: self.zone(zone), color: Palette.accent, dayOffset: dayOffset)
+    private var arrival: FlightPresentation.Times {
+        .init(scheduled: candidate.scheduledIn, expected: candidate.expectedIn, timeZone: zone(candidate.destinationTimeZone))
+    }
+
+    private func stop(_ code: String?, _ city: String?, _ times: FlightPresentation.Times, dayOffset: Int = 0) -> FlightStop {
+        let color = candidate.cancelled == true ? Palette.critical : times.tone.color
+        return .init(code: code ?? "?", city: city, time: times.display, timeZone: times.timeZone, color: color, dayOffset: dayOffset)
     }
 
     var body: some View {
+        let departure = self.departure
+        let arrival = self.arrival
+        let offset = departure.display.flatMap { out in
+            arrival.display.map { dayOffset(from: out, in: departure.timeZone, to: $0, in: arrival.timeZone) }
+        } ?? 0
         Button(action: onAdd) {
             FlightSummaryRow(
                 airlineCode: airlineDesignator(of: candidate.ident),
                 ident: candidate.ident,
-                origin: stop(candidate.origin, candidate.originCity, candidate.scheduledOut, candidate.originTimeZone),
-                destination: stop(candidate.destination, candidate.destinationCity, candidate.scheduledIn, candidate.destinationTimeZone, dayOffset: arrivalDayOffset)
+                origin: stop(candidate.origin, candidate.originCity, departure),
+                destination: stop(candidate.destination, candidate.destinationCity, arrival, dayOffset: offset)
             ) {
                 if isAdding {
                     ProgressView()
+                } else if candidate.cancelled == true {
+                    Text("status.cancelled").fontWeight(.semibold).foregroundStyle(Palette.critical)
                 } else {
                     Label("action.add", systemImage: "plus.circle.fill")
                         .labelStyle(.iconOnly)

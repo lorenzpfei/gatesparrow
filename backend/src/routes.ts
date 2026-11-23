@@ -31,6 +31,9 @@ const candidate = (entered: string) => (f: AeroFlight) => {
     destinationTimeZone: s.destination?.timeZone ?? null,
     scheduledOut: s.scheduledOut,
     scheduledIn: s.scheduledIn,
+    expectedOut: s.actualOut ?? s.estimatedOut,
+    expectedIn: s.actualIn ?? s.estimatedIn ?? s.estimatedOn,
+    cancelled: s.cancelled,
   };
 };
 

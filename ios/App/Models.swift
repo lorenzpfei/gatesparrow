@@ -103,6 +103,9 @@ struct FlightCandidate: Decodable, Identifiable {
     var destinationTimeZone: String?
     var scheduledOut: Date?
     var scheduledIn: Date?
+    var expectedOut: Date?
+    var expectedIn: Date?
+    var cancelled: Bool?
 
     var id: String { faFlightId }
 }
