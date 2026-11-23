@@ -28,6 +28,7 @@ export function budgetLevel(spentUsd: number, budgetUsd: number): BudgetLevel {
 }
 
 type FlightsResponse = { flights: AeroFlight[]; num_pages?: number };
+type RouteResponse = { flights: { segments: AeroFlight[] }[]; num_pages?: number };
 
 export class AeroApi {
   private chain: Promise<unknown> = Promise.resolve();
@@ -49,6 +50,13 @@ export class AeroApi {
   flightsByIdent(ident: string, start: Date, end: Date): Promise<AeroFlight[]> {
     const params = new URLSearchParams({ ident_type: "designator", start: start.toISOString(), end: end.toISOString(), max_pages: "1" });
     return this.get<FlightsResponse>(`/flights/${encodeURIComponent(ident)}?${params}`, "/flights/{ident}").then((r) => r.flights);
+  }
+
+  async flightsBetween(origin: string, destination: string, start: Date, end: Date): Promise<AeroFlight[]> {
+    const params = new URLSearchParams({ type: "Airline", connection: "nonstop", start: start.toISOString(), end: end.toISOString(), max_pages: "2" });
+    const path = `/airports/${encodeURIComponent(origin)}/flights/to/${encodeURIComponent(destination)}?${params}`;
+    const response = await this.get<RouteResponse>(path, "/airports/{id}/flights/to/{dest_id}");
+    return response.flights.flatMap((flight) => (flight.segments.length === 1 ? flight.segments : []));
   }
 
   async flightById(faFlightId: string): Promise<AeroFlight | null> {

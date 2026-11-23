@@ -431,6 +431,17 @@ export function searchWindow(date: string, now: number): Resolution | { kind: "w
   return { kind: "window", start: new Date(start), end: new Date(end) };
 }
 
+export async function resolveRoute(aero: AeroApi, origin: string, destination: string, date: string, now: number): Promise<Resolution> {
+  const window = searchWindow(date, now);
+  if (window.kind !== "window") return window;
+  const flights = await aero.flightsBetween(origin, destination, window.start, window.end);
+  const onDate = flights.filter((f) => {
+    const out = f.scheduled_out ?? f.scheduled_off;
+    return out && localDate(out, f.origin?.timezone ?? "UTC") === date;
+  });
+  return { kind: "found", flights: onDate.sort((a, b) => (a.scheduled_out ?? "").localeCompare(b.scheduled_out ?? "")) };
+}
+
 export async function resolveFlight(aero: AeroApi, ident: string, date: string, now: number): Promise<Resolution> {
   const window = searchWindow(date, now);
   if (window.kind !== "window") return window;

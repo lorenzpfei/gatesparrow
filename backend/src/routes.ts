@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { hasLiveAirportData, resolveFlight, type FlightRow, type Tracker } from "./tracker.ts";
+import { hasLiveAirportData, resolveFlight, resolveRoute, type FlightRow, type Tracker } from "./tracker.ts";
 import { BudgetExhaustedError } from "./aeroapi.ts";
 import { buildAttributes } from "./domain/contentState.ts";
 import { invalidateSchedule, tick } from "./scheduler.ts";
@@ -75,6 +75,35 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
         on conflict (fa_flight_id) do update set payload = excluded.payload, cached_at = now()`;
     }
     return { candidates: resolution.flights.map(candidate(request.query.ident)), searchableAt: null };
+  });
+
+  const routeQuery = {
+    type: "object",
+    required: ["origin", "destination", "date"],
+    properties: {
+      origin: { type: "string", pattern: "^[A-Za-z0-9]{3,4}$" },
+      destination: { type: "string", pattern: "^[A-Za-z0-9]{3,4}$" },
+      date: { type: "string", format: "date" },
+    },
+  } as const;
+
+  app.get<{ Querystring: { origin: string; destination: string; date: string } }>("/routes/lookup", { schema: { querystring: routeQuery } }, async (request, reply) => {
+    if (!tracker.aero) return reply.code(503).send({ error: "aeroapi_not_configured" });
+    const { origin, destination, date } = request.query;
+    let resolution;
+    try {
+      resolution = await resolveRoute(tracker.aero, origin.toUpperCase(), destination.toUpperCase(), date, Date.now());
+    } catch (error) {
+      if (error instanceof BudgetExhaustedError) return reply.code(503).send({ error: "budget_exhausted" });
+      throw error;
+    }
+    if (resolution.kind === "too_late") return reply.code(422).send({ error: "flight_too_old" });
+    if (resolution.kind === "too_early") return { candidates: [], searchableAt: new Date(resolution.searchableAt).toISOString() };
+    for (const flight of resolution.flights) {
+      await sql`insert into lookup_cache (fa_flight_id, payload) values (${flight.fa_flight_id}, ${sql.json(flight as never)})
+        on conflict (fa_flight_id) do update set payload = excluded.payload, cached_at = now()`;
+    }
+    return { candidates: resolution.flights.map(candidate("")), searchableAt: null };
   });
 
   const findFlight = async (id: number) => (await sql<FlightRow[]>`select * from flights where id = ${id}`)[0];

@@ -97,6 +97,7 @@ All routes except `/health` and `/internal/tick` need `Authorization: Bearer $AP
 | Route | |
 |---|---|
 | `GET /flights/lookup?ident=&date=` | `candidates` without creating anything (cached 15 min, so adding one costs no second AeroAPI call); empty with `searchableAt` when the date is beyond AeroAPI's lookahead |
+| `GET /routes/lookup?origin=&destination=&date=` | Nonstop airline flights between two airports (ICAO preferred) on the local departure date, same shape and cache as `/flights/lookup` |
 | `POST /flights {ident, date, faFlightId?}` | 201 with the flight, 300 with `candidates` when several flights match |
 | `GET /flights`, `GET /flights/:id` | Flight with snapshot, Live Activity `attributes` and `contentState`; detail includes events |
 | `PATCH /flights/:id {seats, boardingGroup?}` | Stores seats (like `12A`) and boarding group; they appear in the Live Activity header |
@@ -114,7 +115,7 @@ Requires Xcode 26 and a physical iPhone on iOS 18 or later. The Live Activity al
 2. `project.yml` uses bundle ID `com.pfeitec.gatesparrow` and team `M697FU479Y`. The bundle ID must match `APNS_BUNDLE_ID`.
 3. Open `GateSparrow.xcodeproj`, run on the device, allow notifications, open Settings in the app and enter the backend URL and token.
 
-Airline logos are downloaded once by the app from an unofficial image CDN (`pics.avs.io`) into the App Group `group.com.pfeitec.gatesparrow`, where the widget reads them; without a logo the airline code is shown. No logo files are committed. Aircraft photos come from the Planespotters.net API with photographer credit; its terms require a contact in the User-Agent. Aircraft type names come from the bundled `ios/App/aircraft-types.json` (OpenFlights). Airline name suggestions come from the bundled `ios/App/airlines.json`, built from [OpenFlights](https://openflights.org/data) (Open Database License).
+Airline logos are downloaded once by the app from an unofficial image CDN (`pics.avs.io`) into the App Group `group.com.pfeitec.gatesparrow`, where the widget reads them; without a logo the airline code is shown. No logo files are committed. Aircraft photos come from the Planespotters.net API with photographer credit; its terms require a contact in the User-Agent. Aircraft type names come from the bundled `ios/App/aircraft-types.json` (OpenFlights). Airline name suggestions come from the bundled `ios/App/airlines.json` and airport suggestions from `ios/App/airports.json` (plus Berlin Brandenburg, which opened after the data was last updated), both built from [OpenFlights](https://openflights.org/data) (Open Database License). Calendar import reads events on the device and sends only the flight number and date to the backend.
 
 The app registers the push-to-start token, the regular device token and the token of every running Live Activity with the backend. All visible text lives in `ios/Shared/Localizable.xcstrings` (English and German); push alerts reference its `alert.*` keys.
 

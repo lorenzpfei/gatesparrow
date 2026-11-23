@@ -291,6 +291,40 @@
         }
       }
     },
+    "add.airports": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Airports"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flughäfen"
+          }
+        }
+      }
+    },
+    "add.by_route": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find by route"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach Strecke suchen"
+          }
+        }
+      }
+    },
     "add.date": {
       "extractionState": "manual",
       "localizations": {
@@ -308,19 +342,53 @@
         }
       }
     },
+    "add.from_calendar": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import from calendar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus Kalender übernehmen"
+          }
+        }
+      }
+    },
     "add.ident.placeholder": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lufthansa or LH123"
+            "value": "Lufthansa, FRA or LH123"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lufthansa oder LH123"
+            "value": "Lufthansa, FRA oder LH123"
+          }
+        }
+      }
+    },
+    "add.more": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mehr"
           }
         }
       }
@@ -382,13 +450,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enter an airline or flight number"
+            "value": "Enter an airline, airport or flight"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Airline oder Flugnummer eingeben"
+            "value": "Airline, Flughafen oder Flug eingeben"
           }
         }
       }
@@ -984,6 +1052,108 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld First"
+          }
+        }
+      }
+    },
+    "calendar.added": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hinzugefügt"
+          }
+        }
+      }
+    },
+    "calendar.ambiguous %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Several flights match %@ on this day. Add it via the flight number search."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für %@ gibt es an diesem Tag mehrere Flüge. Füge ihn über die Flugnummernsuche hinzu."
+          }
+        }
+      }
+    },
+    "calendar.denied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GateSparrow has no access to your calendar. Allow it in Settings > Privacy & Security > Calendars."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GateSparrow hat keinen Zugriff auf deinen Kalender. Erlaube ihn unter Einstellungen > Datenschutz & Sicherheit > Kalender."
+          }
+        }
+      }
+    },
+    "calendar.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flight numbers found in event titles, locations and notes. The calendar stays on your phone; only the flight number and date go to your backend."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gefundene Flugnummern aus Titel, Ort und Notizen der Termine. Der Kalender bleibt auf dem Gerät, nur Flugnummer und Datum gehen an dein Backend."
+          }
+        }
+      }
+    },
+    "calendar.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No flight numbers found in your calendar for the coming year."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im Kalender wurden für das kommende Jahr keine Flugnummern gefunden."
+          }
+        }
+      }
+    },
+    "calendar.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From calendar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus Kalender"
           }
         }
       }
@@ -2127,6 +2297,57 @@
         }
       }
     },
+    "route.choose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose airport"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flughafen wählen"
+          }
+        }
+      }
+    },
+    "route.destination_placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrival airport or city"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zielflughafen oder Stadt"
+          }
+        }
+      }
+    },
+    "route.from": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von"
+          }
+        }
+      }
+    },
     "route.from_to %@ %@": {
       "extractionState": "manual",
       "localizations": {
@@ -2140,6 +2361,108 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ nach %2$@"
+          }
+        }
+      }
+    },
+    "route.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No nonstop flights found on this day."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An diesem Tag keine Direktflüge gefunden."
+          }
+        }
+      }
+    },
+    "route.origin_placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Departure airport or city"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abflughafen oder Stadt"
+          }
+        }
+      }
+    },
+    "route.search %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search %1$@ → %2$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ → %2$@ suchen"
+          }
+        }
+      }
+    },
+    "route.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find by route"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach Strecke suchen"
+          }
+        }
+      }
+    },
+    "route.to": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach"
+          }
+        }
+      }
+    },
+    "route.too_early": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flights on a route can be found from about two days before departure. Search by flight number to add it earlier."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flüge einer Strecke findest du ab etwa zwei Tagen vor Abflug. Mit der Flugnummer kannst du ihn schon früher hinzufügen."
           }
         }
       }

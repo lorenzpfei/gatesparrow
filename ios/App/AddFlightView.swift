@@ -1,5 +1,11 @@
 import SwiftUI
 
+enum AddStep: Hashable {
+    case route(AirportInfo?)
+    case calendar
+    case trip
+}
+
 struct AddFlightView: View {
     @Environment(FlightStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -10,7 +16,7 @@ struct AddFlightView: View {
     @State private var addingId: String?
     @State private var errorMessage: String?
     @State private var addedFlight: Flight?
-    @State private var showsTripDetails = false
+    @State private var path: [AddStep] = []
     @FocusState private var identFocused: Bool
 
     private var normalizedIdent: String {
@@ -29,6 +35,10 @@ struct AddFlightView: View {
         AirlineDirectory.suggestions(for: ident)
     }
 
+    private var airportSuggestions: [AirportInfo] {
+        AirportDirectory.suggestions(for: ident, limit: 4)
+    }
+
     private var recentAirlines: [Airline] {
         var seen = Set<String>()
         return store.flights
@@ -38,7 +48,7 @@ struct AddFlightView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             VStack(spacing: 0) {
                 header
                 List {
@@ -51,10 +61,19 @@ struct AddFlightView: View {
             .onChange(of: ident) { lookup = nil }
             .onChange(of: date) { lookup = nil }
             .onAppear { identFocused = true }
-            .navigationDestination(isPresented: $showsTripDetails) {
-                if let addedFlight {
-                    SeatEditorView(flight: addedFlight, isAddingFlight: true, onSaved: { _ in finish() }, onClose: finish)
-                        .toolbar(.visible, for: .navigationBar)
+            .navigationDestination(for: AddStep.self) { step in
+                switch step {
+                case .route(let origin):
+                    RouteSearchView(initialOrigin: origin, addingId: addingId) { candidate in
+                        Task { await add(candidate) }
+                    }
+                case .calendar:
+                    CalendarImportView()
+                case .trip:
+                    if let addedFlight {
+                        SeatEditorView(flight: addedFlight, isAddingFlight: true, onSaved: { _ in finish() }, onClose: finish)
+                            .toolbar(.visible, for: .navigationBar)
+                    }
                 }
             }
         }
@@ -141,9 +160,27 @@ struct AddFlightView: View {
             Section("add.airlines") {
                 ForEach(suggestions) { airlineRow($0) }
             }
-        } else if ident.isEmpty && !recentAirlines.isEmpty {
-            Section("add.recent") {
-                ForEach(recentAirlines) { airlineRow($0) }
+        }
+        if !airportSuggestions.isEmpty {
+            Section("add.airports") {
+                ForEach(airportSuggestions) { airport in
+                    NavigationLink(value: AddStep.route(airport)) { AirportRow(airport: airport) }
+                }
+            }
+        }
+        if ident.isEmpty {
+            if !recentAirlines.isEmpty {
+                Section("add.recent") {
+                    ForEach(recentAirlines) { airlineRow($0) }
+                }
+            }
+            Section("add.more") {
+                NavigationLink(value: AddStep.route(nil)) {
+                    moreRow("add.by_route", symbol: "point.topleft.down.to.point.bottomright.curvepath")
+                }
+                NavigationLink(value: AddStep.calendar) {
+                    moreRow("add.from_calendar", symbol: "calendar.badge.plus")
+                }
             }
         }
         if let lookup {
@@ -154,6 +191,17 @@ struct AddFlightView: View {
                 Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.critical)
             }
         }
+    }
+
+    private func moreRow(_ title: LocalizedStringKey, symbol: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol)
+                .font(.title3)
+                .frame(width: 40, height: 40)
+                .background(Palette.accentSoft, in: Circle())
+            Text(title).font(.title3)
+        }
+        .padding(.vertical, 4)
     }
 
     private func airlineRow(_ airline: Airline) -> some View {
@@ -179,14 +227,14 @@ struct AddFlightView: View {
             Section("add.results") {
                 ForEach(lookup.candidates) { candidate in
                     CandidateRow(candidate: candidate, isAdding: addingId == candidate.faFlightId) {
-                        Task { await add(faFlightId: candidate.faFlightId) }
+                        Task { await add(candidate) }
                     }
                 }
             }
         } else if lookup.searchableAt != nil {
             Section {
                 Text("add.too_early").foregroundStyle(Palette.inkSecondary)
-                Button("add.add_anyway") { Task { await add(faFlightId: nil) } }
+                Button("add.add_anyway") { Task { await add(ident: normalizedIdent, date: dateString, faFlightId: nil) } }
                     .disabled(addingId != nil)
             }
         } else {
@@ -217,23 +265,29 @@ struct AddFlightView: View {
         dismiss()
     }
 
-    private func add(faFlightId: String?) async {
+    private func add(_ candidate: FlightCandidate) async {
+        let zone = candidate.originTimeZone.flatMap(TimeZone.init(identifier:)) ?? .current
+        let day = candidate.scheduledOut.map { $0.formatted(Date.ISO8601FormatStyle(timeZone: zone).year().month().day()) } ?? dateString
+        await add(ident: candidate.ident, date: day, faFlightId: candidate.faFlightId)
+    }
+
+    private func add(ident: String, date: String, faFlightId: String?) async {
         guard let client = store.client else { return }
         addingId = faFlightId ?? ""
         defer { addingId = nil }
         do {
-            let result = try await client.addFlight(ident: normalizedIdent, date: dateString, faFlightId: faFlightId)
+            let result = try await client.addFlight(ident: ident, date: date, faFlightId: faFlightId)
             await store.refresh()
             guard case .added(let flight) = result else { return dismiss() }
             addedFlight = flight
-            showsTripDetails = true
+            path.append(.trip)
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 }
 
-private struct CandidateRow: View {
+struct CandidateRow: View {
     let candidate: FlightCandidate
     let isAdding: Bool
     let onAdd: () -> Void

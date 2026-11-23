@@ -76,6 +76,12 @@ struct APIClient {
         return try Self.decoder.decode(FlightLookup.self, from: await send("GET", "flights/lookup", query: components.percentEncodedQuery).0)
     }
 
+    func routeLookup(origin: String, destination: String, date: String) async throws -> FlightLookup {
+        var components = URLComponents()
+        components.queryItems = [URLQueryItem(name: "origin", value: origin), URLQueryItem(name: "destination", value: destination), URLQueryItem(name: "date", value: date)]
+        return try Self.decoder.decode(FlightLookup.self, from: await send("GET", "routes/lookup", query: components.percentEncodedQuery).0)
+    }
+
     func addFlight(ident: String, date: String, faFlightId: String? = nil) async throws -> AddFlightResult {
         var body = ["ident": ident, "date": date]
         body["faFlightId"] = faFlightId
