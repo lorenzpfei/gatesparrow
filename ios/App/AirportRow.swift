@@ -16,10 +16,7 @@ struct AirportRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: "building.2")
-                .font(.title3)
-                .frame(width: 40, height: 40)
-                .background(Palette.accentSoft, in: Circle())
+            AirportFlag(airport: airport)
             VStack(alignment: .leading, spacing: 2) {
                 Text(highlighted(airport.name)).font(.title3).lineLimit(2)
                 Text(highlighted([airport.iata, airport.icao, airport.city].compactMap { $0 }.joined(separator: " · ")))
@@ -28,6 +25,29 @@ struct AirportRow: View {
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+struct AirportFlag: View {
+    let airport: AirportInfo
+    var size: CGFloat = 40
+
+    var body: some View {
+        Group {
+            if let flag = airport.flag {
+                Text(verbatim: flag)
+                    .font(.system(size: size * 1.8))
+                    .frame(width: size, height: size)
+            } else {
+                Image(systemName: "building.2")
+                    .font(.title3)
+                    .frame(width: size, height: size)
+                    .background(Palette.accentSoft)
+            }
+        }
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(Color.black.opacity(0.08), lineWidth: 0.5))
+        .accessibilityHidden(true)
     }
 }
 

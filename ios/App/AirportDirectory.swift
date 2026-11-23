@@ -6,8 +6,15 @@ struct AirportInfo: Decodable, Identifiable, Hashable {
     var name: String
     var city: String
     var country: String
+    var cc: String?
 
     var id: String { iata }
+
+    var flag: String? {
+        guard let cc, cc.count == 2 else { return nil }
+        let scalars = cc.uppercased().unicodeScalars.compactMap { Unicode.Scalar(127_397 + $0.value) }
+        return String(String.UnicodeScalarView(scalars))
+    }
 }
 
 enum AirportDirectory {
