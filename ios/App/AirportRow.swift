@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct AirportRow: View {
     let airport: AirportInfo
@@ -34,9 +35,10 @@ struct AirportFlag: View {
 
     var body: some View {
         Group {
-            if let flag = airport.flag {
-                Text(verbatim: flag)
-                    .font(.system(size: size * 1.8))
+            if let name = airport.flagImageName, UIImage(named: name) != nil {
+                Image(name)
+                    .resizable()
+                    .scaledToFit()
                     .frame(width: size, height: size)
             } else {
                 Image(systemName: "building.2")

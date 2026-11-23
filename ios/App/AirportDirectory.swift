@@ -10,10 +10,8 @@ struct AirportInfo: Decodable, Identifiable, Hashable {
 
     var id: String { iata }
 
-    var flag: String? {
-        guard let cc, cc.count == 2 else { return nil }
-        let scalars = cc.uppercased().unicodeScalars.compactMap { Unicode.Scalar(127_397 + $0.value) }
-        return String(String.UnicodeScalarView(scalars))
+    var flagImageName: String? {
+        cc.map { "flag-\($0.lowercased())" }
     }
 }
 
