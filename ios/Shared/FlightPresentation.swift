@@ -127,8 +127,8 @@ nonisolated struct FlightPresentation {
     }
 
     var arrivalDayOffset: Int {
-        guard let out = departure.display, let arrival = arrival.display else { return 0 }
-        return dayOffset(from: out, in: departure.timeZone, to: arrival, in: arrival.timeZone)
+        guard let out = departure.display, let landing = arrival.display else { return 0 }
+        return dayOffset(from: out, in: departure.timeZone, to: landing, in: arrival.timeZone)
     }
 
     var flightInterval: ClosedRange<Date>? {

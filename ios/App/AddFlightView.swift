@@ -1,12 +1,14 @@
 import SwiftUI
 
 enum AddStep: Hashable {
-    case route(AirportInfo?)
     case calendar
     case trip
 }
 
 struct AddFlightView: View {
+    private enum Stage { case start, origin, destination, date, routeResults }
+    private enum Chip { case origin, destination, date }
+
     @Environment(FlightStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var ident = ""
@@ -17,7 +19,19 @@ struct AddFlightView: View {
     @State private var errorMessage: String?
     @State private var addedFlight: Flight?
     @State private var path: [AddStep] = []
+    @State private var routeMode = false
+    @State private var origin: AirportInfo?
+    @State private var destination: AirportInfo?
+    @State private var routeDate: Date?
+    @State private var routeLookup: FlightLookup?
+    @State private var showsDatePicker = false
     @FocusState private var identFocused: Bool
+
+    private var stage: Stage {
+        if origin == nil { return routeMode ? .origin : .start }
+        if destination == nil { return .destination }
+        return routeDate == nil ? .date : .routeResults
+    }
 
     private var normalizedIdent: String {
         ident.uppercased().filter { $0.isLetter || $0.isNumber }
@@ -36,7 +50,7 @@ struct AddFlightView: View {
     }
 
     private var airportSuggestions: [AirportInfo] {
-        AirportDirectory.suggestions(for: ident, limit: 4)
+        AirportDirectory.suggestions(for: ident, limit: stage == .start ? 4 : 8)
     }
 
     private var recentAirlines: [Airline] {
@@ -47,12 +61,40 @@ struct AddFlightView: View {
             .compactMap { code in AirlineDirectory.name(for: code).map { Airline(iata: code, name: $0) } }
     }
 
+    private var recentAirports: [AirportInfo] {
+        var seen = Set<String>([origin?.iata].compactMap { $0 })
+        return store.flights
+            .flatMap { [$0.attributes?.originIata, $0.attributes?.destinationIata].compactMap { $0 } }
+            .filter { seen.insert($0).inserted }
+            .compactMap(AirportDirectory.airport)
+    }
+
+    private var subtitle: LocalizedStringKey {
+        switch stage {
+        case .start: "add.subtitle"
+        case .origin: "route.origin_prompt"
+        case .destination: "route.destination_prompt"
+        case .date: "route.date_prompt"
+        case .routeResults: "route.results_prompt"
+        }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
                 header
                 List {
-                    content
+                    switch stage {
+                    case .start: startContent
+                    case .origin, .destination: airportContent
+                    case .date: dateContent
+                    case .routeResults: routeResultsContent
+                    }
+                    if let errorMessage {
+                        Section {
+                            Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.critical)
+                        }
+                    }
                 }
                 .listStyle(.plain)
                 .scrollDismissesKeyboard(.interactively)
@@ -63,10 +105,6 @@ struct AddFlightView: View {
             .onAppear { identFocused = true }
             .navigationDestination(for: AddStep.self) { step in
                 switch step {
-                case .route(let origin):
-                    RouteSearchView(initialOrigin: origin, addingId: addingId) { candidate in
-                        Task { await add(candidate) }
-                    }
                 case .calendar:
                     CalendarImportView()
                 case .trip:
@@ -85,7 +123,7 @@ struct AddFlightView: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("add.title").font(.largeTitle.weight(.bold))
-                    Text("add.subtitle").font(.title3).foregroundStyle(Palette.inkSecondary)
+                    Text(subtitle).font(.title3).foregroundStyle(Palette.inkSecondary)
                 }
                 Spacer(minLength: 12)
                 Button {
@@ -99,31 +137,24 @@ struct AddFlightView: View {
                 .tint(.primary)
                 .accessibilityLabel(Text("action.close"))
             }
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Palette.inkSecondary)
-                TextField("add.ident.placeholder", text: $ident)
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-                    .focused($identFocused)
-                    .onSubmit { Task { await search() } }
-                if !ident.isEmpty {
-                    Button {
-                        ident = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.inkSecondary)
-                    }
-                    .accessibilityLabel(Text("action.clear"))
+            HStack(spacing: 8) {
+                if let origin { chip(.origin, text: origin.iata) }
+                if let destination { chip(.destination, text: destination.iata) }
+                if let routeDate { chip(.date, text: routeDate.formatted(.dateTime.day().month(.abbreviated))) }
+                if [.start, .origin, .destination].contains(stage) {
+                    searchField
+                } else {
+                    Spacer(minLength: 0)
                 }
             }
             .font(.title3)
-            .padding(.horizontal, 14)
             .frame(height: 52)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            HStack {
-                Label("add.date", systemImage: "calendar").foregroundStyle(Palette.inkSecondary)
-                Spacer()
-                DatePicker("add.date", selection: $date, displayedComponents: .date).labelsHidden()
+            if stage == .start {
+                HStack {
+                    Label("add.date", systemImage: "calendar").foregroundStyle(Palette.inkSecondary)
+                    Spacer()
+                    DatePicker("add.date", selection: $date, displayedComponents: .date).labelsHidden()
+                }
             }
         }
         .padding(.horizontal, 20)
@@ -131,18 +162,55 @@ struct AddFlightView: View {
         .padding(.bottom, 8)
     }
 
+    private var searchField: some View {
+        HStack(spacing: 10) {
+            if stage == .start {
+                Image(systemName: "magnifyingglass").foregroundStyle(Palette.inkSecondary)
+            }
+            TextField(LocalizedStringKey(stage == .start ? "add.ident.placeholder" : "route.airport_placeholder"), text: $ident)
+                .textInputAutocapitalization(stage == .start ? .characters : .words)
+                .autocorrectionDisabled()
+                .submitLabel(stage == .start ? .search : .next)
+                .focused($identFocused)
+                .onSubmit(submit)
+            if !ident.isEmpty {
+                Button {
+                    ident = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.inkSecondary)
+                }
+                .accessibilityLabel(Text("action.clear"))
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(maxHeight: .infinity)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func chip(_ chip: Chip, text: String) -> some View {
+        Button {
+            reset(from: chip)
+        } label: {
+            Text(verbatim: text)
+                .fontWeight(.semibold)
+                .padding(.horizontal, 16)
+                .frame(maxHeight: .infinity)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .tint(.primary)
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel(Text("a11y.remove \(text)"))
+    }
+
     @ViewBuilder
-    private var content: some View {
+    private var startContent: some View {
         if canSearch && lookup == nil {
             Section {
                 Button {
                     Task { await search() }
                 } label: {
                     HStack(spacing: 14) {
-                        Image(systemName: "airplane")
-                            .font(.title3)
-                            .frame(width: 40, height: 40)
-                            .background(Palette.accentSoft, in: Circle())
+                        iconCircle("airplane")
                         VStack(alignment: .leading, spacing: 2) {
                             Text("add.search_for \(normalizedIdent)").font(.title3)
                             Text(date, format: .dateTime.weekday(.wide).day().month(.wide)).foregroundStyle(Palette.inkSecondary)
@@ -163,9 +231,7 @@ struct AddFlightView: View {
         }
         if !airportSuggestions.isEmpty {
             Section("add.airports") {
-                ForEach(airportSuggestions) { airport in
-                    NavigationLink(value: AddStep.route(airport)) { AirportRow(airport: airport) }
-                }
+                ForEach(airportSuggestions) { airportButton($0, isFirst: false) }
             }
         }
         if ident.isEmpty {
@@ -175,9 +241,13 @@ struct AddFlightView: View {
                 }
             }
             Section("add.more") {
-                NavigationLink(value: AddStep.route(nil)) {
+                Button {
+                    routeMode = true
+                    identFocused = true
+                } label: {
                     moreRow("add.by_route", symbol: "point.topleft.down.to.point.bottomright.curvepath")
                 }
+                .tint(.primary)
                 NavigationLink(value: AddStep.calendar) {
                     moreRow("add.from_calendar", symbol: "calendar.badge.plus")
                 }
@@ -186,22 +256,106 @@ struct AddFlightView: View {
         if let lookup {
             results(lookup)
         }
-        if let errorMessage {
-            Section {
-                Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.critical)
+    }
+
+    @ViewBuilder
+    private var airportContent: some View {
+        if ident.isEmpty {
+            if !recentAirports.isEmpty {
+                Section("add.recent") {
+                    ForEach(recentAirports) { airportButton($0, isFirst: false) }
+                }
+            }
+        } else {
+            ForEach(Array(airportSuggestions.enumerated()), id: \.element.id) { index, airport in
+                airportButton(airport, isFirst: index == 0)
             }
         }
     }
 
+    @ViewBuilder
+    private var dateContent: some View {
+        let today = Calendar.current.startOfDay(for: .now)
+        ForEach(0..<3, id: \.self) { offset in
+            let day = Calendar.current.date(byAdding: .day, value: offset, to: today) ?? today
+            Button {
+                selectRouteDate(day)
+            } label: {
+                HStack(spacing: 14) {
+                    iconCircle(offset == 0 ? "calendar" : "calendar.badge.clock")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(LocalizedStringKey(["route.today", "route.tomorrow", "route.day_after"][offset])).font(.title3)
+                        Text(day, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated)).foregroundStyle(Palette.inkSecondary)
+                    }
+                    Spacer()
+                    if offset == 0 { ReturnBadge() }
+                }
+                .padding(.vertical, 4)
+            }
+            .tint(.primary)
+        }
+        Button {
+            showsDatePicker.toggle()
+        } label: {
+            HStack(spacing: 14) {
+                iconCircle("calendar.day.timeline.left")
+                Text("route.other_date").font(.title3)
+            }
+            .padding(.vertical, 4)
+        }
+        .tint(.primary)
+        if showsDatePicker {
+            DatePicker("add.date", selection: Binding(get: { date }, set: { selectRouteDate($0) }), displayedComponents: .date)
+                .datePickerStyle(.graphical)
+        }
+    }
+
+    @ViewBuilder
+    private var routeResultsContent: some View {
+        if isSearching {
+            ProgressView().frame(maxWidth: .infinity)
+        } else if let routeLookup {
+            if !routeLookup.candidates.isEmpty {
+                Section("add.results") {
+                    ForEach(routeLookup.candidates) { candidate in
+                        CandidateRow(candidate: candidate, isAdding: addingId == candidate.faFlightId) {
+                            Task { await add(candidate) }
+                        }
+                    }
+                }
+            } else {
+                Text(LocalizedStringKey(routeLookup.searchableAt != nil ? "route.too_early" : "route.none"))
+                    .foregroundStyle(Palette.inkSecondary)
+            }
+        }
+    }
+
+    private func iconCircle(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.title3)
+            .frame(width: 40, height: 40)
+            .background(Palette.accentSoft, in: Circle())
+    }
+
     private func moreRow(_ title: LocalizedStringKey, symbol: String) -> some View {
         HStack(spacing: 14) {
-            Image(systemName: symbol)
-                .font(.title3)
-                .frame(width: 40, height: 40)
-                .background(Palette.accentSoft, in: Circle())
+            iconCircle(symbol)
             Text(title).font(.title3)
         }
         .padding(.vertical, 4)
+    }
+
+    private func airportButton(_ airport: AirportInfo, isFirst: Bool) -> some View {
+        Button {
+            selectAirport(airport)
+        } label: {
+            HStack {
+                AirportRow(airport: airport, query: ident)
+                Spacer(minLength: 8)
+                if isFirst { ReturnBadge() }
+            }
+        }
+        .tint(.primary)
     }
 
     private func airlineRow(_ airline: Airline) -> some View {
@@ -219,6 +373,68 @@ struct AddFlightView: View {
             .padding(.vertical, 4)
         }
         .tint(.primary)
+    }
+
+    private func submit() {
+        switch stage {
+        case .start:
+            if canSearch {
+                Task { await search() }
+            } else if let airport = airportSuggestions.first {
+                selectAirport(airport)
+            }
+        case .origin, .destination:
+            if let airport = airportSuggestions.first { selectAirport(airport) }
+        case .date, .routeResults:
+            break
+        }
+    }
+
+    private func selectAirport(_ airport: AirportInfo) {
+        ident = ""
+        lookup = nil
+        errorMessage = nil
+        if origin == nil {
+            routeMode = true
+            origin = airport
+            identFocused = true
+        } else {
+            destination = airport
+            identFocused = false
+        }
+    }
+
+    private func selectRouteDate(_ day: Date) {
+        date = day
+        routeDate = day
+        showsDatePicker = false
+        Task { await searchRoute() }
+    }
+
+    private func reset(from chip: Chip) {
+        routeLookup = nil
+        errorMessage = nil
+        routeDate = nil
+        if chip == .date { return }
+        destination = nil
+        if chip == .origin { origin = nil }
+        identFocused = true
+    }
+
+    private func searchRoute() async {
+        guard let client = store.client, let origin, let destination, let routeDate else { return }
+        isSearching = true
+        defer { isSearching = false }
+        do {
+            let day = routeDate.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+            let result = try await client.routeLookup(origin: origin.icao ?? origin.iata, destination: destination.icao ?? destination.iata, date: day)
+            _ = await AirlineLogoLoader.loadMissing(Set(result.candidates.map { airlineDesignator(of: $0.ident) }))
+            routeLookup = result
+            errorMessage = nil
+        } catch {
+            routeLookup = nil
+            errorMessage = error.localizedDescription
+        }
     }
 
     @ViewBuilder

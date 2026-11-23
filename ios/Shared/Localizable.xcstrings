@@ -111,6 +111,23 @@
         }
       }
     },
+    "a11y.remove %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ entfernen"
+          }
+        }
+      }
+    },
     "action.add": {
       "extractionState": "manual",
       "localizations": {
@@ -2338,53 +2355,70 @@
         }
       }
     },
-    "route.choose": {
+    "route.airport_placeholder": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose airport"
+            "value": "City or airport"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flughafen wählen"
+            "value": "Stadt oder Flughafen"
           }
         }
       }
     },
-    "route.destination_placeholder": {
+    "route.date_prompt": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Arrival airport or city"
+            "value": "Choose the departure date"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zielflughafen oder Stadt"
+            "value": "Abflugdatum wählen"
           }
         }
       }
     },
-    "route.from": {
+    "route.day_after": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "From"
+            "value": "Day after tomorrow"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Von"
+            "value": "Übermorgen"
+          }
+        }
+      }
+    },
+    "route.destination_prompt": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter arrival city or airport"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zielort oder Flughafen eingeben"
           }
         }
       }
@@ -2423,70 +2457,87 @@
         }
       }
     },
-    "route.origin_placeholder": {
+    "route.origin_prompt": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Departure airport or city"
+            "value": "Enter departure city or airport"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abflughafen oder Stadt"
+            "value": "Abflugort oder Flughafen eingeben"
           }
         }
       }
     },
-    "route.search %@ %@": {
+    "route.other_date": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Search %1$@ → %2$@"
+            "value": "Pick another date"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ → %2$@ suchen"
+            "value": "Anderes Datum"
           }
         }
       }
     },
-    "route.title": {
+    "route.results_prompt": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Find by route"
+            "value": "Flights on this route"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nach Strecke suchen"
+            "value": "Flüge auf dieser Strecke"
           }
         }
       }
     },
-    "route.to": {
+    "route.today": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "To"
+            "value": "Today"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nach"
+            "value": "Heute"
+          }
+        }
+      }
+    },
+    "route.tomorrow": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tomorrow"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Morgen"
           }
         }
       }
