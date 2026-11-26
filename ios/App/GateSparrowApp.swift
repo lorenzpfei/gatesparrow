@@ -31,9 +31,12 @@ struct GateSparrowApp: App {
 
     var body: some Scene {
         WindowGroup {
-            FlightListView()
-                .environment(appDelegate.store)
-                .tint(Palette.accent)
+            TabView {
+                Tab("list.title", systemImage: "airplane") { FlightListView() }
+                Tab("past.tab", systemImage: "clock.arrow.circlepath") { PastFlightsView() }
+            }
+            .environment(appDelegate.store)
+            .tint(Palette.accent)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await appDelegate.store.refresh() } }

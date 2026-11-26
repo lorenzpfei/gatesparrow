@@ -6,7 +6,9 @@ import Observation
 final class FlightStore {
     private(set) var settings = SettingsKeychain.load()
     private(set) var flights: [Flight] = []
+    private(set) var pastFlights: [Flight] = []
     private(set) var hasLoaded = false
+    private(set) var hasLoadedPast = false
     var errorMessage: String?
 
     private var pushToStartToken: String?
@@ -41,6 +43,18 @@ final class FlightStore {
         }
     }
 
+    func refreshPast() async {
+        guard let client else { return }
+        do {
+            pastFlights = try await client.pastFlights()
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        hasLoadedPast = true
+        _ = await AirlineLogoLoader.loadMissing(Set(pastFlights.map { airlineDesignator(of: $0.attributes?.ident ?? $0.ident) }))
+    }
+
     func delete(_ flight: Flight) async {
         for activity in Activity<FlightActivityAttributes>.activities where activity.attributes.flightId == flight.id {
             await activity.end(nil, dismissalPolicy: .immediate)
@@ -48,6 +62,7 @@ final class FlightStore {
         do {
             try await client?.deleteFlight(id: flight.id)
             flights.removeAll { $0.id == flight.id }
+            pastFlights.removeAll { $0.id == flight.id }
         } catch {
             errorMessage = error.localizedDescription
         }

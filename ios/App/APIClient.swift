@@ -66,6 +66,10 @@ struct APIClient {
         try Self.decoder.decode([Flight].self, from: await send("GET", "flights").0)
     }
 
+    func pastFlights() async throws -> [Flight] {
+        try Self.decoder.decode([Flight].self, from: await send("GET", "flights/past").0)
+    }
+
     func flight(id: Int) async throws -> Flight {
         try Self.decoder.decode(Flight.self, from: await send("GET", "flights/\(id)").0)
     }

@@ -42,7 +42,7 @@ vercel env pull .env.local
 node --env-file=.env.local src/index.ts
 ```
 
-Node 24 runs the TypeScript sources directly; there is no build step.
+Node 24 runs the TypeScript sources directly; there is no build step. `backend/src/data/airportRows.ts` is generated from [OpenFlights](https://openflights.org/data) `airports.dat` (Open Database License) and gives the backend each airport's time zone, city and coordinates for schedule lookups and flight distances.
 
 ### CLI
 
@@ -61,7 +61,7 @@ Scenarios in `backend/fixtures/scenarios` are synthetic, modelled on the AeroAPI
 
 ### How polling works
 
-- Flights are resolved with `GET /flights/{ident}` (AeroAPI only returns flights up to two days ahead; flights further out are stored and resolved automatically once they are in range) and then polled with `GET /flights/{fa_flight_id}`.
+- Flights are resolved with `GET /flights/{ident}` and then polled with `GET /flights/{fa_flight_id}`. AeroAPI only returns flights up to two days ahead. Flights further out (up to a year) are looked up once in the airline schedule (`GET /schedules/{date_start}/{date_end}`, $0.02 per result set), stored with their planned route and times, and resolved automatically once they are in range; when a flight number operates more than once that day, the one matching the planned departure wins.
 - Intervals follow `POLL_INTERVALS` in `backend/src/domain/pollingPlan.ts`: daily, hourly from 24 h, every 10 min from 4 h, every 3 min from 1 h until takeoff, every 15 min en route, every 5 min from 45 min before landing until 30 min after gate arrival.
 - The inbound aircraft is polled together with the flight from 6 h before departure until it reaches the gate. If its arrival plus `MIN_TURNAROUND_MINUTES` is later than our estimated departure, the Live Activity shows a forecast, labelled as such.
 - Every call is logged in `api_usage` at $0.005 per result set. At 80 % of `AEROAPI_MONTHLY_BUDGET_USD` intervals double; at 100 % polling stops and a notification is sent once. Polling resumes next month.
@@ -96,11 +96,12 @@ All routes except `/health` and `/internal/tick` need `Authorization: Bearer $AP
 
 | Route | |
 |---|---|
-| `GET /flights/lookup?ident=&date=` | `candidates` without creating anything (cached 15 min, so adding one costs no second AeroAPI call); empty with `searchableAt` when the date is beyond AeroAPI's lookahead |
-| `GET /routes/lookup?origin=&destination=&date=` | Nonstop airline flights between two airports (ICAO preferred) on the local departure date, same shape and cache as `/flights/lookup` |
+| `GET /flights/lookup?ident=&date=` | `candidates` without creating anything (cached 15 min, so adding one costs no second AeroAPI call). Beyond AeroAPI's lookahead the candidates come from the airline schedule, marked `planned`, with `searchableAt` |
+| `GET /routes/lookup?origin=&destination=&date=` | Nonstop airline flights between two airports (ICAO preferred) on the local departure date, same shape, cache and schedule fallback as `/flights/lookup` |
 | `POST /flights {ident, date, faFlightId?}` | 201 with the flight, 300 with `candidates` when several flights match |
-| `GET /flights`, `GET /flights/:id` | Flight with snapshot, Live Activity `attributes` and `contentState`; detail includes events |
-| `PATCH /flights/:id {seats, boardingGroup?}` | Stores seats (like `12A`) and boarding group; they appear in the Live Activity header |
+| `GET /flights`, `GET /flights/:id` | Flight with snapshot, Live Activity `attributes`, `contentState` and great-circle `distanceKm`; detail includes events. Flights beyond the lookahead carry the schedule data with `source.provider = "schedule"` |
+| `GET /flights/past` | All finished flights, newest first, for the history tab and its statistics |
+| `PATCH /flights/:id {seats, boardingGroup?, checkedBags?}` | Stores seats (like `12A`), boarding group and whether bags were checked; seats and group appear in the Live Activity header |
 | `DELETE /flights/:id` | Ends a running Live Activity and deletes the flight |
 | `POST /devices/push-to-start-token {token}` | |
 | `POST /devices/device-token {token}` | Regular APNs token for alerts when no Live Activity runs |

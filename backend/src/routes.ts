@@ -1,10 +1,14 @@
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { hasLiveAirportData, resolveFlight, resolveRoute, type FlightRow, type Tracker } from "./tracker.ts";
+import { hasLiveAirportData, lookupSchedule, resolveFlight, resolveRoute, searchWindow, type FlightRow, type Tracker } from "./tracker.ts";
 import { BudgetExhaustedError } from "./aeroapi.ts";
-import { buildAttributes } from "./domain/contentState.ts";
+import { buildAttributes, buildContentState } from "./domain/contentState.ts";
+import { flightDistanceKm } from "./domain/airportData.ts";
+import { isScheduleKey } from "./domain/schedule.ts";
+import type { Observation } from "./domain/diff.ts";
+import type { FlightState } from "./domain/state.ts";
 import { invalidateSchedule, tick } from "./scheduler.ts";
-import { displayIdent, normalize, type AeroFlight } from "./domain/snapshot.ts";
+import { delayMinutes, displayIdent, normalize, type AeroFlight, type FlightSnapshot } from "./domain/snapshot.ts";
 
 const tokenMatches = (header: string | undefined, expected: string | undefined): boolean => {
   if (!expected) return false;
@@ -36,8 +40,19 @@ const candidate = (entered: string) => (f: AeroFlight) => {
     cancelled: s.cancelled,
     departed: s.actualOut !== null || s.actualOff !== null,
     arrived: s.actualOn !== null || s.actualIn !== null,
+    planned: isScheduleKey(s.faFlightId),
   };
 };
+
+const searchWindowTooEarly = (date: string, now: number) => searchWindow(date, now).kind === "too_early";
+
+const plannedObservation = (snapshot: FlightSnapshot, state: FlightState): Observation => ({
+  snapshot,
+  state,
+  gateStatus: null,
+  delayMinutes: delayMinutes(snapshot),
+  predictedDelayMinutes: null,
+});
 
 const lookupQuery = {
   type: "object",
@@ -63,6 +78,22 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
     }
   });
 
+  const cacheLookups = async (flights: AeroFlight[]) => {
+    for (const flight of flights) {
+      await sql`insert into lookup_cache (fa_flight_id, payload) values (${flight.fa_flight_id}, ${sql.json(flight as never)})
+        on conflict (fa_flight_id) do update set payload = excluded.payload, cached_at = now()`;
+    }
+  };
+
+  const withBudget = async <T>(run: () => Promise<T>): Promise<T | null> => {
+    try {
+      return await run();
+    } catch (error) {
+      if (error instanceof BudgetExhaustedError) return null;
+      throw error;
+    }
+  };
+
   app.get<{ Querystring: { ident: string; date: string } }>("/flights/lookup", { schema: { querystring: lookupQuery } }, async (request, reply) => {
     if (!tracker.aero) return reply.code(503).send({ error: "aeroapi_not_configured" });
     let resolution;
@@ -73,12 +104,14 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       throw error;
     }
     if (resolution.kind === "too_late") return reply.code(422).send({ error: "flight_too_old" });
-    if (resolution.kind === "too_early") return { candidates: [], searchableAt: new Date(resolution.searchableAt).toISOString() };
     await sql`delete from lookup_cache where cached_at < now() - interval '1 day'`;
-    for (const flight of resolution.flights) {
-      await sql`insert into lookup_cache (fa_flight_id, payload) values (${flight.fa_flight_id}, ${sql.json(flight as never)})
-        on conflict (fa_flight_id) do update set payload = excluded.payload, cached_at = now()`;
+    if (resolution.kind === "too_early") {
+      const planned = await withBudget(() => lookupSchedule(tracker.aero!, { ident: request.query.ident.toUpperCase() }, request.query.date, Date.now()));
+      if (!planned) return reply.code(503).send({ error: "budget_exhausted" });
+      await cacheLookups(planned);
+      return { candidates: planned.map(candidate(request.query.ident)), searchableAt: new Date(resolution.searchableAt).toISOString() };
     }
+    await cacheLookups(resolution.flights);
     return { candidates: resolution.flights.map(candidate(request.query.ident)), searchableAt: null };
   });
 
@@ -103,11 +136,14 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       throw error;
     }
     if (resolution.kind === "too_late") return reply.code(422).send({ error: "flight_too_old" });
-    if (resolution.kind === "too_early") return { candidates: [], searchableAt: new Date(resolution.searchableAt).toISOString() };
-    for (const flight of resolution.flights) {
-      await sql`insert into lookup_cache (fa_flight_id, payload) values (${flight.fa_flight_id}, ${sql.json(flight as never)})
-        on conflict (fa_flight_id) do update set payload = excluded.payload, cached_at = now()`;
+    if (resolution.kind === "too_early") {
+      const route = { origin: origin.toUpperCase(), destination: destination.toUpperCase() };
+      const planned = await withBudget(() => lookupSchedule(tracker.aero!, route, date, Date.now()));
+      if (!planned) return reply.code(503).send({ error: "budget_exhausted" });
+      await cacheLookups(planned);
+      return { candidates: planned.map(candidate("")), searchableAt: new Date(resolution.searchableAt).toISOString() };
     }
+    await cacheLookups(resolution.flights);
     return { candidates: resolution.flights.map(candidate("")), searchableAt: null };
   });
 
@@ -115,7 +151,8 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
 
   const present = async (flight: FlightRow) => {
     const now = Date.now();
-    const observation = await tracker.observe(flight, now);
+    const tracked = await tracker.observe(flight, now);
+    const observation = tracked ?? (flight.schedule ? plannedObservation(normalize(flight.schedule), flight.state) : null);
     return {
       id: flight.id,
       ident: flight.ident,
@@ -131,7 +168,10 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       seats: flight.seats,
       boardingGroup: flight.boarding_group,
       checkedBags: flight.checked_bags,
-      source: hasLiveAirportData(flight, now)
+      distanceKm: observation ? flightDistanceKm(observation.snapshot) : null,
+      source: !tracked
+        ? (flight.schedule ? { provider: "schedule", updatedAt: null } : null)
+        : hasLiveAirportData(flight, now)
         ? { provider: "airport", updatedAt: flight.gate_status_at }
         : { provider: "flightaware", updatedAt: (await sql<{ at: Date | null }[]>`select max(fetched_at) as at from flight_snapshots where flight_id = ${flight.id} and kind = 'flight'`)[0]?.at ?? null },
     };
@@ -157,6 +197,30 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       const ident = request.body.ident.toUpperCase();
       const { date, faFlightId } = request.body;
       const now = Date.now();
+
+      if (isScheduleKey(faFlightId) || searchWindowTooEarly(date, now)) {
+        const [existing] = await sql<FlightRow[]>`select * from flights where ident = ${ident} and flight_date = ${date}`;
+        if (existing) return reply.code(200).send(await present(existing));
+        const [cachedPlan] = isScheduleKey(faFlightId)
+          ? await sql<{ payload: AeroFlight }[]>`select payload from lookup_cache where fa_flight_id = ${faFlightId!}`
+          : [];
+        const planned = cachedPlan ? [cachedPlan.payload] : await withBudget(() => lookupSchedule(tracker.aero!, { ident }, date, now));
+        if (!planned) return reply.code(503).send({ error: "budget_exhausted" });
+        const matches = faFlightId ? planned.filter((f) => f.fa_flight_id === faFlightId) : planned;
+        if (matches.length > 1) {
+          await cacheLookups(matches);
+          return reply.code(300).send({ candidates: matches.map(candidate(ident)) });
+        }
+        const window = searchWindow(date, now);
+        const searchableAt = window.kind === "too_early" ? window.searchableAt : now;
+        const schedule = matches[0] ?? null;
+        const [flight] = await sql<FlightRow[]>`
+          insert into flights (ident, flight_date, next_poll_at, schedule)
+          values (${ident}, ${date}, ${new Date(searchableAt)}, ${schedule ? sql.json(schedule as never) : null})
+          returning *`;
+        await invalidateSchedule();
+        return reply.code(201).send(await present(flight!));
+      }
 
       const [cached] = faFlightId
         ? await sql<{ payload: AeroFlight }[]>`
@@ -196,6 +260,38 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       select * from flights where not archived or flight_date >= current_date - 1
       order by flight_date, id`;
     return Promise.all(flights.map(present));
+  });
+
+  app.get("/flights/past", async () => {
+    const now = Date.now();
+    const rows = await sql<(FlightRow & { normalized: FlightSnapshot | null })[]>`
+      select f.*, s.normalized from flights f
+      left join lateral (
+        select normalized from flight_snapshots where flight_id = f.id and kind = 'flight' order by fetched_at desc, id desc limit 1
+      ) s on true
+      where f.archived and not f.replay
+      order by f.flight_date desc, f.id desc`;
+    return rows.flatMap((row) => {
+      const snapshot = row.normalized ?? (row.schedule ? normalize(row.schedule) : null);
+      if (!snapshot) return [];
+      const observation = plannedObservation(snapshot, row.state);
+      return [{
+        id: row.id,
+        ident: row.ident,
+        date: row.flight_date.toISOString().slice(0, 10),
+        faFlightId: row.fa_flight_id,
+        state: row.state,
+        archived: true,
+        snapshot,
+        attributes: buildAttributes(row.id, row.ident, snapshot),
+        contentState: buildContentState(observation, null, now, row.seats, row.boarding_group, row.checked_bags),
+        liveActivityActive: false,
+        seats: row.seats,
+        boardingGroup: row.boarding_group,
+        checkedBags: row.checked_bags,
+        distanceKm: flightDistanceKm(snapshot),
+      }];
+    });
   });
 
   app.get<{ Params: { id: number } }>("/flights/:id", { schema: { params: idParam } }, async (request, reply) => {

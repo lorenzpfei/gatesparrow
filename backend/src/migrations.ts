@@ -137,4 +137,10 @@ alter table flights add column baggage_delivering boolean not null default false
 alter table flights add column arrival_data_at timestamptz;
 `,
   },
+  {
+    name: "009_schedule",
+    sql: `
+alter table flights add column schedule jsonb;
+`,
+  },
 ];

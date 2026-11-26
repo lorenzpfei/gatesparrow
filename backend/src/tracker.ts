@@ -2,12 +2,14 @@ import type { FastifyBaseLogger } from "fastify";
 import type postgres from "postgres";
 import type { Sql } from "./db.ts";
 import type { Config } from "./config.ts";
-import { AeroApi, BudgetExhaustedError, monthSpendUsd, budgetLevel } from "./aeroapi.ts";
+import { AeroApi, BudgetExhaustedError, monthSpendUsd, budgetLevel, type ScheduleQuery } from "./aeroapi.ts";
 import { Apns, isDeadToken, type PushRequest } from "./push/apns.ts";
 import { endPayload, notificationPayload, startPayload, updatePayload } from "./push/payloads.ts";
 import { normalize, delayMinutes, displayIdent, expectedOutMs, isoToMs, type AeroFlight, type FlightSnapshot } from "./domain/snapshot.ts";
 import { deriveState, isTerminal, GATE_STATUS_MAX_AGE_MS, type FlightState, type GateStatus } from "./domain/state.ts";
 import { airportArrival, airportDeparture, inArrivalWindow, inDepartureWindow } from "./airports/index.ts";
+import { splitIdent } from "./airports/shared.ts";
+import { scheduledAsFlight, scheduleWindow } from "./domain/schedule.ts";
 import { nextPollAt, pollInterval, shouldPollInbound, POLL_INTERVALS, type BudgetLevel } from "./domain/pollingPlan.ts";
 import { predictedDelayMinutes } from "./domain/inbound.ts";
 import { alertFor, diff, type Alert, type FlightEvent, type Observation } from "./domain/diff.ts";
@@ -39,6 +41,7 @@ export type FlightRow = {
   arrival_exit: string | null;
   baggage_delivering: boolean;
   arrival_data_at: Date | null;
+  schedule: AeroFlight | null;
 };
 
 type ActivityRow = {
@@ -369,8 +372,12 @@ export class Tracker {
   private async resolvePending(flight: FlightRow, now: number): Promise<void> {
     const date = flight.flight_date.toISOString().slice(0, 10);
     const result = await resolveFlight(this.aero!, flight.ident, date, now);
-    if (result.kind === "found" && result.flights.length === 1) {
-      const raw = result.flights[0]!;
+    const plannedOut = isoToMs(flight.schedule?.scheduled_out ?? null);
+    const raw =
+      result.kind !== "found" ? undefined
+      : result.flights.length === 1 ? result.flights[0]
+      : result.flights.find((f) => plannedOut !== null && isoToMs(f.scheduled_out ?? f.scheduled_off ?? null) === plannedOut);
+    if (raw) {
       await this.sql`update flights set fa_flight_id = ${raw.fa_flight_id} where id = ${flight.id}`;
       await this.ingest({ ...flight, fa_flight_id: raw.fa_flight_id }, raw, null, now);
       return;
@@ -440,6 +447,24 @@ export async function resolveRoute(aero: AeroApi, origin: string, destination: s
     return out && localDate(out, f.origin?.timezone ?? "UTC") === date;
   });
   return { kind: "found", flights: onDate.sort((a, b) => (a.scheduled_out ?? "").localeCompare(b.scheduled_out ?? "")) };
+}
+
+export async function lookupSchedule(aero: AeroApi, query: { ident: string } | { origin: string; destination: string }, date: string, now: number): Promise<AeroFlight[]> {
+  const window = scheduleWindow(date, now);
+  const parts = "ident" in query ? splitIdent(query.ident) : null;
+  if (!window || ("ident" in query && !parts)) return [];
+  const scheduleQuery: ScheduleQuery = parts ? { airline: parts.airline, flightNumber: parts.number } : (query as { origin: string; destination: string });
+  const entries = await aero.schedules(scheduleQuery, window.start, window.end);
+  const exact = "ident" in query ? entries.filter((e) => [e.ident, e.ident_iata, e.ident_icao].includes(query.ident)) : [];
+  const seen = new Set<string>();
+  return (exact.length > 0 ? exact : entries)
+    .map(scheduledAsFlight)
+    .filter((f) => localDate(f.scheduled_out!, f.origin?.timezone ?? "UTC") === date)
+    .filter((f) => {
+      const key = `${f.origin?.code}:${f.scheduled_out}`;
+      return !seen.has(key) && !!seen.add(key);
+    })
+    .sort((a, b) => a.scheduled_out!.localeCompare(b.scheduled_out!));
 }
 
 export async function resolveFlight(aero: AeroApi, ident: string, date: string, now: number): Promise<Resolution> {

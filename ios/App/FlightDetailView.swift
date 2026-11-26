@@ -140,7 +140,9 @@ struct FlightDetailView: View {
 
     @ViewBuilder
     private func sourceNote(_ flight: Flight, _ p: FlightPresentation) -> some View {
-        if let source = flight.source, let updated = source.updatedAt {
+        if flight.source?.provider == "schedule" {
+            Text("detail.source.schedule")
+        } else if let source = flight.source, let updated = source.updatedAt {
             let time = updated.formatted(date: .omitted, time: .shortened)
             if source.provider == "airport" {
                 Text("detail.source.airport \(flight.snapshot?.origin?.city ?? p.attributes.originIata) \(time)")

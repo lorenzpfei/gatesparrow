@@ -315,12 +315,16 @@ struct AddFlightView: View {
             ProgressView().frame(maxWidth: .infinity)
         } else if let routeLookup {
             if !routeLookup.candidates.isEmpty {
-                Section("add.results") {
+                Section {
                     ForEach(routeLookup.candidates) { candidate in
                         CandidateRow(candidate: candidate, isAdding: addingId == candidate.faFlightId) {
                             Task { await add(candidate) }
                         }
                     }
+                } header: {
+                    Text("add.results")
+                } footer: {
+                    if routeLookup.searchableAt != nil { Text("add.schedule_footer") }
                 }
             } else {
                 Text(LocalizedStringKey(routeLookup.searchableAt != nil ? "route.too_early" : "route.none"))
@@ -439,12 +443,16 @@ struct AddFlightView: View {
     @ViewBuilder
     private func results(_ lookup: FlightLookup) -> some View {
         if !lookup.candidates.isEmpty {
-            Section("add.results") {
+            Section {
                 ForEach(lookup.candidates) { candidate in
                     CandidateRow(candidate: candidate, isAdding: addingId == candidate.faFlightId) {
                         Task { await add(candidate) }
                     }
                 }
+            } header: {
+                Text("add.results")
+            } footer: {
+                if lookup.searchableAt != nil { Text("add.schedule_footer") }
             }
         } else if lookup.searchableAt != nil {
             Section {
@@ -614,6 +622,8 @@ struct CandidateRow: View {
         return HStack(spacing: 4) {
             if isCancelled {
                 Text("status.cancelled").fontWeight(.semibold).foregroundStyle(Palette.critical)
+            } else if candidate.planned == true {
+                Text("candidate.planned").foregroundStyle(Palette.inkSecondary)
             } else {
                 Text(label).foregroundStyle(Palette.inkSecondary)
                 if let late = reference.lateMinutes {

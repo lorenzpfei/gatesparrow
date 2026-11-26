@@ -485,6 +485,23 @@
         }
       }
     },
+    "add.schedule_footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From the airline schedule. Gate and live times follow about two days before departure."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus dem Flugplan der Airline. Gate und Live-Zeiten kommen etwa zwei Tage vor Abflug."
+          }
+        }
+      }
+    },
     "add.search_for %@": {
       "extractionState": "manual",
       "localizations": {
@@ -542,13 +559,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flights show up about two days before departure. GateSparrow will find this one automatically then."
+            "value": "This flight isn't in the airline schedule. Check the number and date, or add it anyway and GateSparrow keeps looking from two days before departure."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flüge erscheinen etwa zwei Tage vor Abflug. GateSparrow findet diesen dann automatisch."
+            "value": "Dieser Flug steht nicht im Flugplan der Airline. Prüf Nummer und Datum oder füg ihn trotzdem hinzu, GateSparrow sucht dann ab zwei Tagen vor Abflug weiter."
           }
         }
       }
@@ -1454,6 +1471,23 @@
         }
       }
     },
+    "candidate.planned": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scheduled"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laut Flugplan"
+          }
+        }
+      }
+    },
     "countdown.departure": {
       "extractionState": "manual",
       "localizations": {
@@ -1977,6 +2011,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gate von FlightAware, Stand %@"
+          }
+        }
+      }
+    },
+    "detail.source.schedule": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Times from the airline schedule. Live data starts about two days before departure."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeiten aus dem Flugplan der Airline. Live-Daten gibt es ab etwa zwei Tagen vor Abflug."
           }
         }
       }
@@ -2610,6 +2661,295 @@
         }
       }
     },
+    "past.airlines": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Airlines"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Airlines"
+          }
+        }
+      }
+    },
+    "past.airports": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Airports"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flughäfen"
+          }
+        }
+      }
+    },
+    "past.all_years": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All years"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Jahre"
+          }
+        }
+      }
+    },
+    "past.countries": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Countries"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Länder"
+          }
+        }
+      }
+    },
+    "past.earth %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ times around the Earth"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@-mal um die Erde"
+          }
+        }
+      }
+    },
+    "past.empty.description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flights show up here once they have landed."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flüge erscheinen hier, sobald sie gelandet sind."
+          }
+        }
+      }
+    },
+    "past.empty.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No past flights yet"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch keine vergangenen Flüge"
+          }
+        }
+      }
+    },
+    "past.flights": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flights"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flüge"
+          }
+        }
+      }
+    },
+    "past.lap %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lap %lld around the Earth"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runde %lld um die Erde"
+          }
+        }
+      }
+    },
+    "past.longest": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Longest flight"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Längster Flug"
+          }
+        }
+      }
+    },
+    "past.moon_share %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ of the way to the Moon"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ des Wegs zum Mond"
+          }
+        }
+      }
+    },
+    "past.moon_trips %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ times the distance to the Moon"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@-mal die Strecke zum Mond"
+          }
+        }
+      }
+    },
+    "past.overview": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overview"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Überblick"
+          }
+        }
+      }
+    },
+    "past.tab": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Past"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vergangen"
+          }
+        }
+      }
+    },
+    "past.time_on_board": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time on board"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeit an Bord"
+          }
+        }
+      }
+    },
+    "past.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Past flights"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vergangene Flüge"
+          }
+        }
+      }
+    },
+    "past.year": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Year"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jahr"
+          }
+        }
+      }
+    },
     "route.airport_placeholder": {
       "extractionState": "manual",
       "localizations": {
@@ -2803,13 +3143,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flights on a route can be found from about two days before departure. Search by flight number to add it earlier."
+            "value": "No scheduled nonstop flights found on this day."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flüge einer Strecke findest du ab etwa zwei Tagen vor Abflug. Mit der Flugnummer kannst du ihn schon früher hinzufügen."
+            "value": "An diesem Tag keine Direktflüge im Flugplan gefunden."
           }
         }
       }

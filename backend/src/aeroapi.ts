@@ -1,10 +1,12 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Sql } from "./db.ts";
 import type { AeroFlight } from "./domain/snapshot.ts";
+import type { ScheduledFlight } from "./domain/schedule.ts";
 import type { BudgetLevel } from "./domain/pollingPlan.ts";
 
 const BASE_URL = "https://aeroapi.flightaware.com/aeroapi";
 export const COST_PER_RESULT_SET_USD = 0.005;
+const SCHEDULES_COST_PER_RESULT_SET_USD = 0.02;
 const MIN_GAP_MS = 6_500;
 const RETRY_DELAYS_MS = [10_000, 30_000];
 
@@ -29,6 +31,8 @@ export function budgetLevel(spentUsd: number, budgetUsd: number): BudgetLevel {
 
 type FlightsResponse = { flights: AeroFlight[]; num_pages?: number };
 type RouteResponse = { flights: { segments: AeroFlight[] }[]; num_pages?: number };
+type SchedulesResponse = { scheduled: ScheduledFlight[]; num_pages?: number };
+export type ScheduleQuery = { airline: string; flightNumber: string } | { origin: string; destination: string };
 
 export class AeroApi {
   private chain: Promise<unknown> = Promise.resolve();
@@ -65,13 +69,24 @@ export class AeroApi {
     return response.flights[0] ?? null;
   }
 
-  private get<T>(path: string, endpoint: string): Promise<T> {
-    const run = this.chain.then(() => this.request<T>(path, endpoint));
+  async schedules(query: ScheduleQuery, start: Date, end: Date): Promise<ScheduledFlight[]> {
+    const params = new URLSearchParams(
+      "airline" in query
+        ? { airline: query.airline, flight_number: query.flightNumber, max_pages: "1" }
+        : { origin: query.origin, destination: query.destination, include_codeshares: "false", max_pages: "2" },
+    );
+    const path = `/schedules/${encodeURIComponent(start.toISOString())}/${encodeURIComponent(end.toISOString())}?${params}`;
+    const response = await this.get<SchedulesResponse>(path, "/schedules/{date_start}/{date_end}", SCHEDULES_COST_PER_RESULT_SET_USD);
+    return response.scheduled;
+  }
+
+  private get<T>(path: string, endpoint: string, costPerResultSet = COST_PER_RESULT_SET_USD): Promise<T> {
+    const run = this.chain.then(() => this.request<T>(path, endpoint, costPerResultSet));
     this.chain = run.catch(() => {});
     return run;
   }
 
-  private async request<T>(path: string, endpoint: string): Promise<T> {
+  private async request<T>(path: string, endpoint: string, costPerResultSet: number): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       if ((await this.budgetLevel()) === "exhausted") throw new BudgetExhaustedError();
       const [last] = await this.sql<{ at: Date | null }[]>`select max(called_at) as at from api_usage`;
@@ -81,7 +96,7 @@ export class AeroApi {
       const response = await fetch(BASE_URL + path, { headers: { "x-apikey": this.apiKey, accept: "application/json" } });
       const body = (await response.json().catch(() => null)) as (T & { num_pages?: number }) | null;
       const billable = response.status !== 429 && response.status < 500;
-      const cost = billable ? COST_PER_RESULT_SET_USD * (body?.num_pages ?? 1) : 0;
+      const cost = billable ? costPerResultSet * (body?.num_pages ?? 1) : 0;
       await this.sql`insert into api_usage (endpoint, status, cost_usd) values (${endpoint}, ${response.status}, ${cost})`;
 
       if (response.ok && body) return body;
