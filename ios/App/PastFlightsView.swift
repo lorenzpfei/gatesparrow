@@ -204,8 +204,8 @@ private struct PastFlightRow: View {
             FlightSummaryRow(
                 airlineCode: p.airlineCode,
                 ident: p.attributes.ident,
-                origin: stop(p.attributes.originIata, flight.snapshot?.origin?.city, p.departure, cancelled: p.isCancelled),
-                destination: stop(p.attributes.destinationIata, flight.snapshot?.destination?.city, p.arrival, cancelled: p.isCancelled, dayOffset: p.arrivalDayOffset)
+                origin: stop(p.attributes.originIata, flight.snapshot?.origin?.city, p.departure),
+                destination: stop(p.attributes.destinationIata, flight.snapshot?.destination?.city, p.arrival, dayOffset: p.arrivalDayOffset)
             ) {
                 if p.isCancelled {
                     Text("status.cancelled").fontWeight(.semibold).foregroundStyle(Palette.critical).fixedSize()
@@ -218,7 +218,7 @@ private struct PastFlightRow: View {
         }
     }
 
-    private func stop(_ code: String, _ city: String?, _ times: FlightPresentation.Times, cancelled: Bool, dayOffset: Int = 0) -> FlightStop {
-        .init(code: code, city: city, time: times.display, timeZone: times.timeZone, color: cancelled ? Palette.inkSecondary : .primary, dayOffset: dayOffset)
+    private func stop(_ code: String, _ city: String?, _ times: FlightPresentation.Times, dayOffset: Int = 0) -> FlightStop {
+        .init(code: code, city: city, time: times.display, timeZone: times.timeZone, color: Palette.inkSecondary, dayOffset: dayOffset)
     }
 }
