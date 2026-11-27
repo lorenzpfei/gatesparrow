@@ -3,21 +3,23 @@ import UIKit
 import UniformTypeIdentifiers
 
 final class ShareViewController: UIViewController {
+    private var providers: [NSItemProvider] = []
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        let providers = (extensionContext?.inputItems as? [NSExtensionItem])?.flatMap { $0.attachments ?? [] } ?? []
-        findLink(in: providers)
+        providers = (extensionContext?.inputItems as? [NSExtensionItem])?.flatMap { $0.attachments ?? [] } ?? []
+        findLink()
     }
 
-    private func findLink(in providers: [NSItemProvider]) {
-        guard let provider = providers.first else { return show(saved: false) }
-        let rest = Array(providers.dropFirst())
+    private func findLink() {
+        guard !providers.isEmpty else { return show(saved: false) }
+        let provider = providers.removeFirst()
         let type = [UTType.url, UTType.plainText].first { provider.hasItemConformingToTypeIdentifier($0.identifier) }
-        guard let type else { return findLink(in: rest) }
+        guard let type else { return findLink() }
         Self.loadText(from: provider, type: type.identifier) { text in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                guard let link = text.flatMap(Self.firstURL(in:)), link.scheme?.hasPrefix("http") == true else { return self.findLink(in: rest) }
+                guard let link = text.flatMap(Self.firstURL(in:)), link.scheme?.hasPrefix("http") == true else { return self.findLink() }
                 UserDefaults(suiteName: SharedStayLink.appGroup)?.set(link.absoluteString, forKey: SharedStayLink.key)
                 self.show(saved: true)
             }
