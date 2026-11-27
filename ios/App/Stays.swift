@@ -84,6 +84,42 @@ enum StayLinks {
         let range = NSRange(text.startIndex..., in: text)
         return detector?.firstMatch(in: text, range: range)?.url
     }
+
+    static func redirects(from url: URL) async -> [URL] {
+        let recorder = RedirectRecorder()
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        let final = try? await URLSession.shared.data(for: request, delegate: recorder).1.url
+        return [url] + recorder.urls + [final].compactMap { $0 }
+    }
+
+    static func dates(in url: URL) -> (checkIn: Date, checkOut: Date)? {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let value = { (names: [String]) in items.first { names.contains($0.name) }?.value.flatMap(StayDay.date) }
+        guard let checkIn = value(["checkin", "check_in"]), let checkOut = value(["checkout", "check_out"]) else { return nil }
+        return (checkIn, checkOut)
+    }
+
+    static func bookingHotelPage(in url: URL) -> (url: URL, slugName: String)? {
+        guard url.host()?.hasSuffix("booking.com") == true,
+              let match = url.path().firstMatch(of: #/^(?:/app_link)?(/hotel/[a-z]{2}/([^./]+)[^/]*\.html)$/#),
+              let page = URL(string: "https://www.booking.com\(match.1)")
+        else { return nil }
+        let slug = match.2.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+        return (page, slug)
+    }
+}
+
+nonisolated final class RedirectRecorder: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [URL] = []
+
+    var urls: [URL] { lock.withLock { recorded } }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? {
+        if let url = request.url { lock.withLock { recorded.append(url) } }
+        return request
+    }
 }
 
 nonisolated enum DeviceLinkPreview {

@@ -18,6 +18,7 @@ struct StayForm {
     var longitude: Double?
     var imageUrl: String?
     var imageData: Data?
+    var hasDates = false
 
     init() {}
 
@@ -36,8 +37,11 @@ struct StayForm {
 
     init(preview: StayPreview) {
         name = preview.name ?? ""
-        if let start = preview.checkIn.flatMap(StayDay.date) { checkIn = start }
-        if let end = preview.checkOut.flatMap(StayDay.date) { checkOut = end }
+        if let start = preview.checkIn.flatMap(StayDay.date), let end = preview.checkOut.flatMap(StayDay.date) {
+            checkIn = start
+            checkOut = end
+            hasDates = true
+        }
         address = preview.address ?? ""
         url = preview.url
         provider = preview.provider
@@ -45,6 +49,19 @@ struct StayForm {
         latitude = preview.latitude
         longitude = preview.longitude
         imageUrl = preview.imageUrl
+    }
+
+    mutating func apply(redirects: [URL]) {
+        if !hasDates, let dates = redirects.lazy.compactMap(StayLinks.dates(in:)).first {
+            checkIn = dates.checkIn
+            checkOut = dates.checkOut
+            hasDates = true
+        }
+        if let page = redirects.lazy.compactMap(StayLinks.bookingHotelPage(in:)).first {
+            url = page.url.absoluteString
+            provider = "booking"
+            if name.isEmpty { name = page.slugName }
+        }
     }
 
     mutating func apply(pageTitle title: String) {
@@ -264,6 +281,9 @@ struct AddStayView: View {
             form = StayForm(preview: try await client.previewStay(url: url.absoluteString))
         } catch {
             errorMessage = error.localizedDescription
+        }
+        if !form.hasDates || form.name.isEmpty {
+            form.apply(redirects: await StayLinks.redirects(from: url))
         }
         if form.imageUrl == nil || form.name.isEmpty || form.provider == "booking", let page = URL(string: form.url ?? url.absoluteString) {
             let device = await DeviceLinkPreview.fetch(page)
