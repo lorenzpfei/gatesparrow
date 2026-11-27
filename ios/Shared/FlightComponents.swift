@@ -124,20 +124,21 @@ struct CountdownText: View {
 
     private var fontSize: CGFloat { baseSize * scale }
 
-    private static func format() -> Date.ComponentsFormatStyle {
-        Date.ComponentsFormatStyle(style: .narrow, locale: Locale(identifier: "en"), fields: [.hour, .minute])
+    private static func format(until target: Date) -> Date.ComponentsFormatStyle {
+        let fields: Set<Date.ComponentsFormatStyle.Field> = target.timeIntervalSinceNow >= 48 * 3600 ? [.day] : [.hour, .minute]
+        return Date.ComponentsFormatStyle(style: .narrow, locale: Locale(identifier: "en"), fields: fields)
     }
 
     private var width: CGFloat {
         let now = Date.now
-        let current = Self.format().format(now..<max(now, target))
+        let current = Self.format(until: target).format(now..<max(now, target))
         let base = UIFont.systemFont(ofSize: fontSize, weight: .bold)
         let font = base.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: fontSize) } ?? base
         return ceil((current as NSString).size(withAttributes: [.font: font]).width * 1.08) + 2
     }
 
     var body: some View {
-        Text(TimeDataSource<Range<Date>>.dateRange(endingAt: target), format: Self.format())
+        Text(TimeDataSource<Range<Date>>.dateRange(endingAt: target), format: Self.format(until: target))
             .font(.system(size: fontSize, weight: .bold, design: .rounded))
             .monospacedDigit()
             .lineLimit(1)
