@@ -350,6 +350,7 @@ struct StayDetailView: View {
     @Environment(\.openURL) private var openURL
     @State private var isEditing = false
     @State private var isConfirmingDelete = false
+    @State private var copiedAt: Date?
 
     private var stay: Stay? { store.stays.first { $0.id == stayId } }
 
@@ -391,6 +392,23 @@ struct StayDetailView: View {
                         }
                         if let maps = mapsURL(stay) {
                             Button("stay.open_in_maps", systemImage: "map") { openURL(maps) }
+                        }
+                        if let google = googleMapsURL(stay) {
+                            Button("stay.open_in_google_maps", systemImage: "globe") { openURL(google) }
+                        }
+                        if let text = copyableLocation(stay) {
+                            Button {
+                                UIPasteboard.general.string = text
+                                copiedAt = .now
+                            } label: {
+                                Label(LocalizedStringKey(copiedAt == nil ? (stay.address == nil ? "stay.copy_coordinates" : "stay.copy_address") : "stay.copied"),
+                                      systemImage: copiedAt == nil ? "doc.on.doc" : "checkmark")
+                            }
+                            .task(id: copiedAt) {
+                                guard copiedAt != nil else { return }
+                                try? await Task.sleep(for: .seconds(2))
+                                copiedAt = nil
+                            }
                         }
                     }
                 }
@@ -462,6 +480,17 @@ struct StayDetailView: View {
         case "booking": "stay.open_booking"
         default: "stay.open_link"
         }
+    }
+
+    private func copyableLocation(_ stay: Stay) -> String? {
+        stay.address ?? stay.coordinate.map { "\($0.latitude), \($0.longitude)" }
+    }
+
+    private func googleMapsURL(_ stay: Stay) -> URL? {
+        guard let query = copyableLocation(stay) else { return nil }
+        var components = URLComponents(string: "https://www.google.com/maps/search/")
+        components?.queryItems = [URLQueryItem(name: "api", value: "1"), URLQueryItem(name: "query", value: query)]
+        return components?.url
     }
 
     private func mapsURL(_ stay: Stay) -> URL? {

@@ -221,8 +221,8 @@ struct StayRow: View {
                 if let city = stay.city {
                     Text(city).font(.subheadline).foregroundStyle(Palette.inkSecondary).lineLimit(1)
                 }
-                HStack(spacing: 4) {
-                    Image(systemName: "bed.double.fill")
+                HStack(spacing: 5) {
+                    ProviderIcon(provider: stay.provider)
                     Text(verbatim: StayDay.range(stay))
                     Text("stay.nights \(stay.nights)")
                 }
@@ -262,5 +262,68 @@ enum TripItem: Identifiable {
                 return descending ? a.element.day > b.element.day : a.element.day < b.element.day
             }
             .map(\.element)
+    }
+}
+
+@MainActor
+enum ProviderIcons {
+    private static var images: [String: UIImage] = [:]
+    private static let sources: [String: [String]] = [
+        "airbnb": [
+            "https://a0.muscache.com/airbnb/static/icons/apple-touch-icon-180x180-bcbe0e3960cd084eb8eaf1353cf3c730.png",
+            "https://www.airbnb.com/favicon.ico",
+        ],
+        "booking": ["https://www.booking.com/apple-touch-icon.png"],
+    ]
+
+    private static func file(_ provider: String) -> URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appending(path: "provider-\(provider).png")
+    }
+
+    static func cached(_ provider: String) -> UIImage? {
+        if let image = images[provider] { return image }
+        guard let file = file(provider), let image = UIImage(contentsOfFile: file.path(percentEncoded: false)) else { return nil }
+        images[provider] = image
+        return image
+    }
+
+    static func load(_ provider: String) async -> UIImage? {
+        if let image = cached(provider) { return image }
+        for source in sources[provider] ?? [] {
+            guard let url = URL(string: source),
+                  let result = try? await URLSession.shared.data(from: url),
+                  (result.1 as? HTTPURLResponse)?.statusCode == 200,
+                  let image = UIImage(data: result.0)
+            else { continue }
+            images[provider] = image
+            if let file = file(provider), let png = image.pngData() { try? png.write(to: file, options: .atomic) }
+            return image
+        }
+        return nil
+    }
+}
+
+struct ProviderIcon: View {
+    let provider: String?
+    var size: CGFloat = 16
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image = image ?? provider.flatMap(ProviderIcons.cached) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.25, style: .continuous))
+                    .accessibilityLabel(Text(verbatim: provider == "airbnb" ? "Airbnb" : "Booking.com"))
+            } else {
+                Image(systemName: "bed.double.fill")
+            }
+        }
+        .task(id: provider) {
+            guard let provider, image == nil else { return }
+            image = await ProviderIcons.load(provider)
+        }
     }
 }
