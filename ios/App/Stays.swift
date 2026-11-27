@@ -1,5 +1,4 @@
 import CoreLocation
-import LinkPresentation
 import SwiftUI
 import UIKit
 
@@ -85,13 +84,6 @@ enum StayLinks {
         return detector?.firstMatch(in: text, range: range)?.url
     }
 
-    static func redirects(from url: URL) async -> [URL] {
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 10
-        let final = try? await URLSession.shared.data(for: request).1.url
-        return [url] + [final].compactMap { $0 }
-    }
-
     static func dates(in url: URL) -> (checkIn: Date, checkOut: Date)? {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let value = { (names: [String]) in items.first { names.contains($0.name) }?.value.flatMap(StayDay.date) }
@@ -109,22 +101,13 @@ enum StayLinks {
     }
 }
 
-nonisolated enum DeviceLinkPreview {
-    static func fetch(_ url: URL) async -> (title: String?, image: Data?) {
-        let provider = LPMetadataProvider()
-        provider.timeout = 12
-        return await withCheckedContinuation { continuation in
-            provider.startFetchingMetadata(for: url) { metadata, _ in
-                let title = metadata?.title
-                guard let item = metadata?.imageProvider, item.canLoadObject(ofClass: UIImage.self) else {
-                    continuation.resume(returning: (title, nil))
-                    return
-                }
-                item.loadObject(ofClass: UIImage.self) { object, _ in
-                    continuation.resume(returning: (title, (object as? UIImage).flatMap(uploadJPEG)))
-                }
-            }
-        }
+nonisolated enum StayPhoto {
+    static func download(_ url: URL) async -> Data? {
+        guard let result = try? await URLSession.shared.data(from: url),
+              (result.1 as? HTTPURLResponse)?.statusCode == 200,
+              let image = UIImage(data: result.0)
+        else { return nil }
+        return uploadJPEG(image)
     }
 
     static func uploadJPEG(_ image: UIImage) -> Data? {

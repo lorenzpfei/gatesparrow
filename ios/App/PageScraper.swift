@@ -1,0 +1,99 @@
+import UIKit
+import WebKit
+
+struct ScrapedListing: Decodable {
+    var name: String?
+    var image: String?
+    var street: String?
+    var locality: String?
+    var postal: String?
+    var country: String?
+    var lat: Double?
+    var lng: Double?
+}
+
+final class PageScraper: NSObject, WKNavigationDelegate {
+    private let webView: WKWebView
+    private var urls: [URL] = []
+    private var loadedBookingPage = false
+
+    override init() {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: configuration)
+        super.init()
+        webView.navigationDelegate = self
+        webView.alpha = 0.01
+        webView.isUserInteractionEnabled = false
+    }
+
+    func scrape(_ url: URL, timeout: Duration = .seconds(15)) async -> (urls: [URL], listing: ScrapedListing?) {
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }
+        window?.insertSubview(webView, at: 0)
+        defer {
+            webView.stopLoading()
+            webView.removeFromSuperview()
+        }
+        urls = [url]
+        webView.load(URLRequest(url: url))
+        let started = ContinuousClock.now
+        while ContinuousClock.now - started < timeout {
+            try? await Task.sleep(for: .milliseconds(700))
+            record(webView.url)
+            let settled = ContinuousClock.now - started > timeout / 2
+            if let listing = await read(requireLodging: !settled) { return (urls, listing) }
+        }
+        return (urls, await read(requireLodging: false))
+    }
+
+    private func read(requireLodging: Bool) async -> ScrapedListing? {
+        let result = try? await webView.callAsyncJavaScript(Self.script, arguments: ["strict": requireLodging], contentWorld: .defaultClient)
+        guard let json = result as? String, let data = json.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(ScrapedListing.self, from: data)
+    }
+
+    private func record(_ url: URL?) {
+        guard let url, urls.last != url else { return }
+        urls.append(url)
+        // Booking.com shows an "open in the app" page for URLs with its app parameters; the bare hotel page with dates renders normally.
+        if !loadedBookingPage, let page = StayLinks.bookingHotelPage(in: url), var components = URLComponents(url: page.url, resolvingAgainstBaseURL: false) {
+            loadedBookingPage = true
+            components.queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter { ["checkin", "checkout"].contains($0.name) }
+            if let clean = components.url, clean != url { webView.load(URLRequest(url: clean)) }
+        }
+    }
+
+    func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
+        record(webView.url)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        record(webView.url)
+    }
+
+    private static let script = """
+    const types = ["Hotel", "LodgingBusiness", "VacationRental", "Apartment", "House", "Resort", "Hostel", "BedAndBreakfast", "Motel"];
+    const items = [...document.querySelectorAll('script[type="application/ld+json"]')]
+      .flatMap(s => { try { const v = JSON.parse(s.textContent); return Array.isArray(v) ? v : (v["@graph"] ?? [v]); } catch { return []; } });
+    const lodging = items.find(o => types.includes(o?.["@type"]));
+    const og = p => document.querySelector(`meta[property="${p}"]`)?.content || null;
+    if (!lodging && (strict || !og("og:title"))) return null;
+    const a = lodging?.address ?? {};
+    const country = typeof a.addressCountry === "string" ? a.addressCountry : a.addressCountry?.name;
+    let lat = lodging?.geo?.latitude ?? lodging?.latitude;
+    let lng = lodging?.geo?.longitude ?? lodging?.longitude;
+    const center = String(lodging?.hasMap ?? "").match(/center=(-?[\\d.]+),(-?[\\d.]+)/);
+    if (lat == null && center) { lat = center[1]; lng = center[2]; }
+    const image = Array.isArray(lodging?.image) ? lodging.image[0] : (typeof lodging?.image === "string" ? lodging.image : lodging?.image?.url);
+    return JSON.stringify({
+      name: lodging?.name ?? og("og:title"),
+      image: og("og:image") ?? image ?? null,
+      street: a.streetAddress ?? null,
+      locality: a.addressLocality ?? null,
+      postal: a.postalCode ?? null,
+      country: country ?? null,
+      lat: lat == null ? null : Number(lat),
+      lng: lng == null ? null : Number(lng),
+    });
+    """
+}

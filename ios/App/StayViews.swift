@@ -64,13 +64,24 @@ struct StayForm {
         }
     }
 
-    mutating func apply(pageTitle title: String) {
-        var cleaned = title.replacing(#/\s*\([^)]*\)\s*$/#, with: "")
-        if let comma = cleaned.range(of: ", ", options: .backwards) {
-            if city == nil { city = String(cleaned[comma.upperBound...]) }
-            cleaned = String(cleaned[..<comma.lowerBound])
+    mutating func apply(listing: ScrapedListing) {
+        if let scraped = listing.name, !scraped.isEmpty, name.isEmpty || provider == "booking" { name = scraped }
+        if let image = listing.image { imageUrl = imageUrl ?? image }
+        let street = listing.street?.replacing(#/\s+/#, with: " ")
+        let locality = listing.locality?.replacing(#/\s+/#, with: " ")
+        let localityIsStreet = locality.map { street?.contains($0) == true } ?? false
+        if !localityIsStreet { city = city ?? locality }
+        if address.isEmpty, let street {
+            let complete = [listing.postal, listing.country].compactMap { $0 }.contains { street.contains($0) }
+            address = complete ? street : [street, [listing.postal, localityIsStreet ? nil : locality].compactMap { $0 }.joined(separator: " "), listing.country]
+                .compactMap { $0 }
+                .filter { !$0.isEmpty }
+                .joined(separator: ", ")
         }
-        if !cleaned.isEmpty { name = cleaned }
+        if latitude == nil, let lat = listing.lat, let lng = listing.lng {
+            latitude = lat
+            longitude = lng
+        }
     }
 }
 
@@ -287,13 +298,13 @@ struct AddStayView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
-        if !form.hasDates || form.name.isEmpty {
-            form.apply(redirects: await StayLinks.redirects(from: url))
+        if form.name.isEmpty || (form.provider != "airbnb" && (!form.hasDates || form.address.isEmpty)) {
+            let page = await PageScraper().scrape(url)
+            form.apply(redirects: page.urls)
+            if let listing = page.listing { form.apply(listing: listing) }
         }
-        if form.imageUrl == nil || form.name.isEmpty || form.provider == "booking", let page = URL(string: form.url ?? url.absoluteString) {
-            let device = await DeviceLinkPreview.fetch(page)
-            if form.imageUrl == nil { form.imageData = device.image }
-            if let title = device.title, form.name.isEmpty || form.provider == "booking" { form.apply(pageTitle: title) }
+        if let image = form.imageUrl.flatMap(URL.init(string:)) {
+            form.imageData = await StayPhoto.download(image)
         }
         phase = .edit(form)
     }
