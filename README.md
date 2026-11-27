@@ -130,7 +130,7 @@ The app registers the push-to-start token, the regular device token and the toke
 Stays are added by sharing a link from the Airbnb or Booking.com app to the GateSparrow share extension, by pasting the link, or by hand. Neither service offers an API for a guest's own bookings, so the backend only reads the public listing page:
 
 - Airbnb: the listing page returns name, image, city and approximate coordinates (Airbnb shows the exact address only inside a booking). A shared listing link carries no dates.
-- Booking.com: the short share link redirects to a URL with `checkin` and `checkout`, which the backend keeps. The hotel page itself sits behind a JavaScript bot check, so the app fills in name and image with Apple's on-device link preview (`LPMetadataProvider`).
+- Booking.com: the hotel page sits behind a JavaScript bot check, and requests from data centers often get no redirect for the short share link. The app therefore opens the link in an invisible web view on the device, takes `checkin` and `checkout` from the redirect, reloads the bare hotel page (with Booking's app parameters it shows an "open in the app" page) and reads name, image and address from its schema.org data.
 
 Missing dates and the address are entered in the app, which geocodes the address on the device for the map and the country. Images are stored in the database.
 
