@@ -162,7 +162,7 @@ nonisolated enum StayGeocoder {
     static func place(address: String?, latitude: Double?, longitude: Double?) async -> StayPlace? {
         let geocoder = CLGeocoder()
         return await withCheckedContinuation { continuation in
-            let handler: CLGeocodeCompletionHandler = { placemarks, _ in
+            let handler: @Sendable ([CLPlacemark]?, (any Error)?) -> Void = { placemarks, _ in
                 let placemark = placemarks?.first
                 continuation.resume(returning: placemark.map {
                     StayPlace(latitude: $0.location?.coordinate.latitude, longitude: $0.location?.coordinate.longitude, city: $0.locality, countryCode: $0.isoCountryCode)

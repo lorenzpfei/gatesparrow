@@ -16,8 +16,8 @@ final class ShareViewController: UIViewController {
         let provider = providers.removeFirst()
         let type = [UTType.url, UTType.plainText].first { provider.hasItemConformingToTypeIdentifier($0.identifier) }
         guard let type else { return findLink() }
-        Self.loadText(from: provider, type: type.identifier) { text in
-            Task { @MainActor [weak self] in
+        Self.loadText(from: provider, type: type.identifier) { [weak self] text in
+            Task { @MainActor in
                 guard let self else { return }
                 guard let link = text.flatMap(Self.firstURL(in:)), link.scheme?.hasPrefix("http") == true else { return self.findLink() }
                 UserDefaults(suiteName: SharedStayLink.appGroup)?.set(link.absoluteString, forKey: SharedStayLink.key)

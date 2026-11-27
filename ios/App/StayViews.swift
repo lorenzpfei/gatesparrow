@@ -200,7 +200,12 @@ struct StayEditorView: View {
             imageBase64: form.imageData?.base64EncodedString()
         )
         do {
-            let stay = if let existing { try await client.updateStay(id: existing.id, draft) } else { try await client.addStay(draft) }
+            let stay: Stay
+            if let existing {
+                stay = try await client.updateStay(id: existing.id, draft)
+            } else {
+                stay = try await client.addStay(draft)
+            }
             await store.refreshStays()
             onSaved(stay)
         } catch {
