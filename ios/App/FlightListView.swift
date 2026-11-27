@@ -7,7 +7,10 @@ struct FlightListView: View {
     @State private var didLoad = false
 
     private var hero: Flight? {
-        store.flights.first { !$0.archived && $0.presentation != nil }
+        store.flights.first { flight in
+            guard !flight.archived, let departure = flight.presentation?.departure.display else { return false }
+            return departure.timeIntervalSinceNow < 48 * 3600
+        }
     }
 
     var body: some View {
