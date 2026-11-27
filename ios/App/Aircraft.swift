@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 enum AircraftTypes {
     private static let names: [String: String] = {
@@ -63,6 +64,7 @@ struct AircraftPhoto: Decodable {
     var thumbnailLarge: Image
     var link: URL
     var photographer: String
+    var image: UIImage?
 
     enum CodingKeys: String, CodingKey {
         case thumbnailLarge = "thumbnail_large"
@@ -71,20 +73,38 @@ struct AircraftPhoto: Decodable {
 }
 
 enum AircraftPhotoLoader {
+    private struct Response: Decodable { var photos: [AircraftPhoto] }
     private static var cache: [String: AircraftPhoto] = [:]
 
     static func photo(for registration: String) async -> AircraftPhoto? {
-        if let cached = cache[registration] { return cached }
-        struct Response: Decodable { var photos: [AircraftPhoto] }
+        if let cached = cache[registration] ?? stored(registration) {
+            cache[registration] = cached
+            return cached
+        }
         guard let encoded = registration.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
               let url = URL(string: "https://api.planespotters.net/pub/photos/reg/\(encoded)")
         else { return nil }
         var request = URLRequest(url: url)
         request.setValue("GateSparrow/1.0 (+https://github.com/lorenzpfei)", forHTTPHeaderField: "User-Agent")
         guard let result = try? await URLSession.shared.data(for: request),
-              let photo = try? JSONDecoder().decode(Response.self, from: result.0).photos.first
+              var photo = try? JSONDecoder().decode(Response.self, from: result.0).photos.first,
+              let imageData = try? await URLSession.shared.data(from: photo.thumbnailLarge.src).0,
+              let image = UIImage(data: imageData)
         else { return nil }
+        photo.image = image
+        OfflineCache.write(result.0, "aircraft_\(registration).json")
+        OfflineCache.write(imageData, "aircraft_\(registration).jpg")
         cache[registration] = photo
+        return photo
+    }
+
+    private static func stored(_ registration: String) -> AircraftPhoto? {
+        guard let json = OfflineCache.read("aircraft_\(registration).json"),
+              var photo = try? JSONDecoder().decode(Response.self, from: json).photos.first,
+              let imageData = OfflineCache.read("aircraft_\(registration).jpg"),
+              let image = UIImage(data: imageData)
+        else { return nil }
+        photo.image = image
         return photo
     }
 }

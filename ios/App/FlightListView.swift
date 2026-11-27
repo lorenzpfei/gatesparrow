@@ -56,13 +56,16 @@ struct FlightListView: View {
             ContentUnavailableView {
                 Label("list.empty.title", systemImage: "airplane")
             } description: {
-                Text(store.errorMessage ?? String(localized: "list.empty.description"))
+                Text(store.errorMessage ?? (store.isOffline ? String(localized: "offline.title") : String(localized: "list.empty.description")))
             } actions: {
                 Button("add.title") { isAdding = true }
                     .buttonStyle(.prominent)
             }
         } else {
             List {
+                if store.isOffline {
+                    OfflineNotice(since: APIClient.cachedAt("flights"))
+                }
                 if let error = store.errorMessage {
                     Label(error, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(Palette.inkSecondary)

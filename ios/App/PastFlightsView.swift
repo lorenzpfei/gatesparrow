@@ -127,6 +127,9 @@ struct PastFlightsView: View {
         } else {
             let stats = FlightStats(shown, stays: shownStays)
             List {
+                if store.isOffline {
+                    OfflineNotice(since: APIClient.cachedAt("flights/past"))
+                }
                 Section {
                     DistanceSummary(stats: stats)
                 }

@@ -62,16 +62,35 @@ struct APIClient {
         return (data, status)
     }
 
+    static func cacheName(_ path: String) -> String {
+        path.replacing("/", with: "_") + ".json"
+    }
+
+    static func cached<T: Decodable>(_ path: String) -> T? {
+        OfflineCache.read(cacheName(path)).flatMap { try? decoder.decode(T.self, from: $0) }
+    }
+
+    static func cachedAt(_ path: String) -> Date? {
+        OfflineCache.modified(cacheName(path))
+    }
+
+    private func get<T: Decodable>(_ path: String) async throws -> T {
+        let data = try await send("GET", path).0
+        let value = try Self.decoder.decode(T.self, from: data)
+        OfflineCache.write(data, Self.cacheName(path))
+        return value
+    }
+
     func flights() async throws -> [Flight] {
-        try Self.decoder.decode([Flight].self, from: await send("GET", "flights").0)
+        try await get("flights")
     }
 
     func pastFlights() async throws -> [Flight] {
-        try Self.decoder.decode([Flight].self, from: await send("GET", "flights/past").0)
+        try await get("flights/past")
     }
 
     func flight(id: Int) async throws -> Flight {
-        try Self.decoder.decode(Flight.self, from: await send("GET", "flights/\(id)").0)
+        try await get("flights/\(id)")
     }
 
     func lookup(ident: String, date: String) async throws -> FlightLookup {
@@ -98,7 +117,7 @@ struct APIClient {
     }
 
     func stays() async throws -> [Stay] {
-        try Self.decoder.decode([Stay].self, from: await send("GET", "stays").0)
+        try await get("stays")
     }
 
     func previewStay(url: String) async throws -> StayPreview {

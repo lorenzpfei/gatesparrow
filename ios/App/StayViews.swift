@@ -249,6 +249,9 @@ struct StayEditorView: View {
             let stay: Stay
             if let existing {
                 stay = try await client.updateStay(id: existing.id, draft)
+                if draft.imageUrl != nil || draft.imageBase64 != nil {
+                    StayImageCache.shared.forget(stay.id)
+                }
             } else {
                 stay = try await client.addStay(draft)
             }

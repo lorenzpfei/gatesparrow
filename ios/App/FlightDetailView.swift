@@ -10,9 +10,18 @@ struct FlightDetailView: View {
     @State private var isConfirmingDelete = false
     @State private var isEditingSeats = false
     @State private var photo: AircraftPhoto?
+    @State private var isOffline = false
+
+    init(flightId: Int) {
+        self.flightId = flightId
+        _flight = State(initialValue: APIClient.cached("flights/\(flightId)"))
+    }
 
     var body: some View {
         List {
+            if isOffline {
+                OfflineNotice(since: APIClient.cachedAt("flights/\(flightId)"))
+            }
             if let errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.critical)
             }
@@ -78,15 +87,26 @@ struct FlightDetailView: View {
     }
 
     private func load() async {
+        if flight == nil {
+            flight = (store.flights + store.pastFlights).first { $0.id == flightId }
+        }
+        await loadPhoto()
+        guard let client = store.client else { return }
         do {
-            flight = try await store.client?.flight(id: flightId)
+            flight = try await client.flight(id: flightId)
             errorMessage = nil
-            if photo == nil, let registration = flight?.snapshot?.registration {
-                photo = await AircraftPhotoLoader.photo(for: registration)
-            }
+            isOffline = false
+        } catch is URLError where flight != nil {
+            isOffline = true
         } catch {
             errorMessage = error.localizedDescription
         }
+        await loadPhoto()
+    }
+
+    private func loadPhoto() async {
+        guard photo == nil, let registration = flight?.snapshot?.registration else { return }
+        photo = await AircraftPhotoLoader.photo(for: registration)
     }
 
     private func headline(_ p: FlightPresentation) -> some View {
@@ -252,16 +272,14 @@ struct FlightDetailView: View {
         let operatedBy = operatedBy(flight)
         if let snapshot = flight.snapshot, snapshot.aircraftType != nil || snapshot.registration != nil || photo != nil || operatedBy != nil {
             Section("detail.aircraft") {
-                if let photo {
+                if let photo, let image = photo.image {
                     VStack(alignment: .leading, spacing: 6) {
-                        AsyncImage(url: photo.thumbnailLarge.src) { image in
-                            image.resizable().scaledToFill()
-                        } placeholder: {
-                            Palette.accentSoft
-                        }
-                        .frame(height: 190)
-                        .frame(maxWidth: .infinity)
-                        .clipped()
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(height: 190)
+                            .frame(maxWidth: .infinity)
+                            .clipped()
                         Link(destination: photo.link) {
                             Text("detail.photo_credit \(photo.photographer)")
                         }

@@ -173,16 +173,27 @@ final class StayImageCache {
     static let shared = StayImageCache()
     private var images: [Int: UIImage] = [:]
 
-    func cached(_ id: Int) -> UIImage? { images[id] }
+    private func fileName(_ id: Int) -> String { "stay_\(id).jpg" }
 
-    func load(_ stay: Stay, client: APIClient) async -> UIImage? {
-        if let image = images[stay.id] { return image }
-        guard stay.hasImage, let data = try? await client.stayImage(id: stay.id), let image = UIImage(data: data) else { return nil }
-        images[stay.id] = image
+    func cached(_ id: Int) -> UIImage? {
+        if let image = images[id] { return image }
+        guard let data = OfflineCache.read(fileName(id)), let image = UIImage(data: data) else { return nil }
+        images[id] = image
         return image
     }
 
-    func forget(_ id: Int) { images[id] = nil }
+    func load(_ stay: Stay, client: APIClient) async -> UIImage? {
+        if let image = cached(stay.id) { return image }
+        guard stay.hasImage, let data = try? await client.stayImage(id: stay.id), let image = UIImage(data: data) else { return nil }
+        images[stay.id] = image
+        OfflineCache.write(data, fileName(stay.id))
+        return image
+    }
+
+    func forget(_ id: Int) {
+        images[id] = nil
+        OfflineCache.remove(fileName(id))
+    }
 }
 
 struct StayImage: View {

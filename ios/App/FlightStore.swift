@@ -11,17 +11,37 @@ final class FlightStore {
     var pendingStayLink: PendingStayLink?
     private(set) var hasLoaded = false
     private(set) var hasLoadedPast = false
+    private(set) var isOffline = false
     var errorMessage: String?
 
     private var pushToStartToken: String?
     private var deviceToken: String?
     private var activityTokens: [String: (flightId: Int, token: String)] = [:]
     private var observedActivities: Set<String> = []
+    @ObservationIgnored private var caching: Task<Void, Never>?
 
     var client: APIClient? { APIClient(settings: settings) }
 
+    init() {
+        let cachedFlights: [Flight]? = APIClient.cached("flights")
+        let cachedPast: [Flight]? = APIClient.cached("flights/past")
+        flights = cachedFlights ?? []
+        pastFlights = cachedPast ?? []
+        stays = APIClient.cached("stays") ?? []
+        hasLoaded = cachedFlights != nil
+        hasLoadedPast = cachedPast != nil
+    }
+
     func updateSettings(_ settings: BackendSettings) {
         SettingsKeychain.save(settings)
+        if settings.url != self.settings?.url {
+            OfflineCache.clear()
+            flights = []
+            pastFlights = []
+            stays = []
+            hasLoaded = false
+            hasLoadedPast = false
+        }
         self.settings = settings
         Task {
             await syncTokens()
@@ -35,9 +55,10 @@ final class FlightStore {
             async let loadedStays = client.stays()
             flights = try await client.flights()
             stays = try await loadedStays
-            errorMessage = nil
+            succeeded()
+            cacheDetails(client: client)
         } catch {
-            errorMessage = error.localizedDescription
+            failed(error)
         }
         hasLoaded = true
         let codes = Set(flights.map { airlineDesignator(of: $0.attributes?.ident ?? $0.ident) })
@@ -51,9 +72,10 @@ final class FlightStore {
         guard let client else { return }
         do {
             pastFlights = try await client.pastFlights()
-            errorMessage = nil
+            succeeded()
+            cacheDetails(client: client)
         } catch {
-            errorMessage = error.localizedDescription
+            failed(error)
         }
         hasLoadedPast = true
         _ = await AirlineLogoLoader.loadMissing(Set(pastFlights.map { airlineDesignator(of: $0.attributes?.ident ?? $0.ident) }))
@@ -64,7 +86,37 @@ final class FlightStore {
         do {
             stays = try await client.stays()
         } catch {
+            failed(error)
+        }
+    }
+
+    private func succeeded() {
+        errorMessage = nil
+        isOffline = false
+    }
+
+    private func failed(_ error: any Error) {
+        if error is URLError {
+            isOffline = true
+        } else {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private func cacheDetails(client: APIClient) {
+        caching?.cancel()
+        let flightIds = flights.map(\.id) + pastFlights.map(\.id).filter { APIClient.cachedAt("flights/\($0)") == nil }
+        let stays = self.stays
+        caching = Task {
+            for stay in stays where !Task.isCancelled {
+                _ = await StayImageCache.shared.load(stay, client: client)
+            }
+            for id in flightIds where !Task.isCancelled {
+                guard let flight = try? await client.flight(id: id) else { continue }
+                if let registration = flight.snapshot?.registration {
+                    _ = await AircraftPhotoLoader.photo(for: registration)
+                }
+            }
         }
     }
 
@@ -73,6 +125,7 @@ final class FlightStore {
             try await client?.deleteStay(id: stay.id)
             stays.removeAll { $0.id == stay.id }
             StayImageCache.shared.forget(stay.id)
+            Task { await refreshStays() }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -93,6 +146,11 @@ final class FlightStore {
             try await client?.deleteFlight(id: flight.id)
             flights.removeAll { $0.id == flight.id }
             pastFlights.removeAll { $0.id == flight.id }
+            OfflineCache.remove(APIClient.cacheName("flights/\(flight.id)"))
+            Task {
+                await refresh()
+                await refreshPast()
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
