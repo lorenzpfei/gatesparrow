@@ -38,9 +38,15 @@ struct FlightDetailView: View {
         .toolbar {
             if let flight {
                 ToolbarItem(placement: .principal) {
+                    let ident = flight.attributes?.ident ?? flight.ident
                     HStack(spacing: 6) {
-                        AirlineMark(code: airlineDesignator(of: flight.attributes?.ident ?? flight.ident))
-                        Text(flight.attributes?.ident ?? flight.ident).font(.headline)
+                        AirlineMark(code: airlineDesignator(of: ident))
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(ident).font(.headline)
+                            if let airline = AirlineDirectory.name(for: airlineDesignator(of: ident)) {
+                                Text(airline).font(.caption).foregroundStyle(Palette.inkSecondary).lineLimit(1)
+                            }
+                        }
                     }
                 }
             }
