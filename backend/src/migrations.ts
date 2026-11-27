@@ -164,4 +164,11 @@ create table stays (
 );
 `,
   },
+  {
+    name: "011_stay_times",
+    sql: `
+alter table stays add column check_in_time text;
+alter table stays add column check_out_time text;
+`,
+  },
 ];

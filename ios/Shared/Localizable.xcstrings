@@ -3766,6 +3766,23 @@
         }
       }
     },
+    "stay.add_time": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add time"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uhrzeit hinzufügen"
+          }
+        }
+      }
+    },
     "stay.add_title": {
       "extractionState": "manual",
       "localizations": {
@@ -3851,6 +3868,23 @@
         }
       }
     },
+    "stay.check_in_from": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check-in from"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check-in ab"
+          }
+        }
+      }
+    },
     "stay.check_out": {
       "extractionState": "manual",
       "localizations": {
@@ -3864,6 +3898,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Check-out"
+          }
+        }
+      }
+    },
+    "stay.check_out_until": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check-out until"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check-out bis"
           }
         }
       }
@@ -3915,6 +3966,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unterkunft bearbeiten"
+          }
+        }
+      }
+    },
+    "stay.from_time %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "from %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ab %@"
           }
         }
       }
@@ -4126,6 +4194,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Link öffnen"
+          }
+        }
+      }
+    },
+    "stay.until_time %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "until %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bis %@"
           }
         }
       }

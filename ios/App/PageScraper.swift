@@ -10,6 +10,10 @@ struct ScrapedListing: Decodable {
     var country: String?
     var lat: Double?
     var lng: Double?
+    var checkInFrom: String?
+    var checkOutUntil: String?
+
+    var isComplete: Bool { name != nil && checkInFrom != nil && checkOutUntil != nil }
 }
 
 final class PageScraper: NSObject, WKNavigationDelegate {
@@ -27,7 +31,7 @@ final class PageScraper: NSObject, WKNavigationDelegate {
         webView.isUserInteractionEnabled = false
     }
 
-    func scrape(_ url: URL, timeout: Duration = .seconds(15)) async -> (urls: [URL], listing: ScrapedListing?) {
+    func scrape(_ url: URL, timeout: Duration = .seconds(14)) async -> (urls: [URL], listing: ScrapedListing?) {
         let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }
         window?.insertSubview(webView, at: 0)
         defer {
@@ -37,13 +41,17 @@ final class PageScraper: NSObject, WKNavigationDelegate {
         urls = [url]
         webView.load(URLRequest(url: url))
         let started = ContinuousClock.now
+        var best: ScrapedListing?
         while ContinuousClock.now - started < timeout {
             try? await Task.sleep(for: .milliseconds(700))
             record(webView.url)
-            let settled = ContinuousClock.now - started > timeout / 2
-            if let listing = await read(requireLodging: !settled) { return (urls, listing) }
+            _ = try? await webView.callAsyncJavaScript(Self.scroll, contentWorld: .defaultClient)
+            if let listing = await read(requireLodging: true) {
+                best = listing
+                if listing.isComplete { break }
+            }
         }
-        return (urls, await read(requireLodging: false))
+        return (urls, best ?? (await read(requireLodging: false)))
     }
 
     private func read(requireLodging: Bool) async -> ScrapedListing? {
@@ -71,6 +79,13 @@ final class PageScraper: NSObject, WKNavigationDelegate {
         record(webView.url)
     }
 
+    private static let scroll = """
+    window.scrollBy(0, 1200);
+    for (const el of document.querySelectorAll("main, div, section")) {
+      if (el.scrollHeight > el.clientHeight + 200 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) el.scrollTop += 1200;
+    }
+    """
+
     private static let script = """
     const types = ["Hotel", "LodgingBusiness", "VacationRental", "Apartment", "House", "Resort", "Hostel", "BedAndBreakfast", "Motel"];
     const items = [...document.querySelectorAll('script[type="application/ld+json"]')]
@@ -78,6 +93,10 @@ final class PageScraper: NSObject, WKNavigationDelegate {
     const lodging = items.find(o => types.includes(o?.["@type"]));
     const og = p => document.querySelector(`meta[property="${p}"]`)?.content || null;
     if (!lodging && (strict || !og("og:title"))) return null;
+    const html = document.documentElement.innerHTML;
+    const text = document.body?.innerText ?? "";
+    const range = key => html.match(new RegExp(`"${key}":\\\\{[^}]*?"fromFormatted":"(\\\\d{1,2}:\\\\d{2})"[^}]*?"untilFormatted":"(\\\\d{1,2}:\\\\d{2})"`));
+    const time = value => value ? value.replace(".", ":").padStart(5, "0") : null;
     const a = lodging?.address ?? {};
     const country = typeof a.addressCountry === "string" ? a.addressCountry : a.addressCountry?.name;
     let lat = lodging?.geo?.latitude ?? lodging?.latitude;
@@ -94,6 +113,8 @@ final class PageScraper: NSObject, WKNavigationDelegate {
       country: country ?? null,
       lat: lat == null ? null : Number(lat),
       lng: lng == null ? null : Number(lng),
+      checkInFrom: time(range("checkinTimeRange")?.[1] ?? text.match(/check-?in\\s*(?:ab|nach|after|from)\\s*(\\d{1,2}[:.]\\d{2})/i)?.[1]),
+      checkOutUntil: time(range("checkoutTimeRange")?.[2] ?? text.match(/check-?out\\s*(?:bis|vor|before|by|until)\\s*(\\d{1,2}[:.]\\d{2})/i)?.[1]),
     });
     """
 }

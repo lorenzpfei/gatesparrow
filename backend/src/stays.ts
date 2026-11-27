@@ -27,6 +27,8 @@ type StayRow = {
   longitude: number | null;
   check_in: Date;
   check_out: Date;
+  check_in_time: string | null;
+  check_out_time: string | null;
   has_image: boolean;
 };
 
@@ -160,10 +162,12 @@ const present = (row: StayRow) => ({
   longitude: row.longitude,
   checkIn: row.check_in.toISOString().slice(0, 10),
   checkOut: row.check_out.toISOString().slice(0, 10),
+  checkInTime: row.check_in_time,
+  checkOutTime: row.check_out_time,
   hasImage: row.has_image,
 });
 
-const columns = (sql: Sql) => sql`id, name, url, provider, address, city, country_code, latitude, longitude, check_in, check_out, image is not null as has_image`;
+const columns = (sql: Sql) => sql`id, name, url, provider, address, city, country_code, latitude, longitude, check_in, check_out, check_in_time, check_out_time, image is not null as has_image`;
 
 type StayBody = {
   name: string;
@@ -176,6 +180,8 @@ type StayBody = {
   longitude?: number | null;
   checkIn: string;
   checkOut: string;
+  checkInTime?: string | null;
+  checkOutTime?: string | null;
   imageUrl?: string | null;
   imageBase64?: string | null;
 };
@@ -196,6 +202,8 @@ const stayBody = {
     longitude: nullableNumber,
     checkIn: { type: "string", format: "date" },
     checkOut: { type: "string", format: "date" },
+    checkInTime: { type: ["string", "null"], pattern: "^\\d{2}:\\d{2}$" },
+    checkOutTime: { type: ["string", "null"], pattern: "^\\d{2}:\\d{2}$" },
     imageUrl: nullableString,
     imageBase64: { type: ["string", "null"], maxLength: 4_000_000 },
   },
@@ -224,9 +232,10 @@ export function registerStayRoutes(app: FastifyInstance, sql: Sql): void {
     if (b.checkOut < b.checkIn) return reply.code(422).send({ error: "check_out_before_check_in" });
     const picture = await image(b);
     const [row] = await sql<StayRow[]>`
-      insert into stays (name, url, provider, address, city, country_code, latitude, longitude, check_in, check_out, image, image_type)
+      insert into stays (name, url, provider, address, city, country_code, latitude, longitude, check_in, check_out, check_in_time, check_out_time, image, image_type)
       values (${b.name.trim()}, ${b.url ?? null}, ${b.provider ?? null}, ${b.address?.trim() || null}, ${b.city ?? null}, ${b.countryCode?.toUpperCase() ?? null},
-              ${b.latitude ?? null}, ${b.longitude ?? null}, ${b.checkIn}, ${b.checkOut}, ${picture?.data ?? null}, ${picture?.type ?? null})
+              ${b.latitude ?? null}, ${b.longitude ?? null}, ${b.checkIn}, ${b.checkOut}, ${b.checkInTime ?? null}, ${b.checkOutTime ?? null},
+              ${picture?.data ?? null}, ${picture?.type ?? null})
       returning ${columns(sql)}`;
     return reply.code(201).send(present(row!));
   });
@@ -238,6 +247,7 @@ export function registerStayRoutes(app: FastifyInstance, sql: Sql): void {
     const [row] = await sql<StayRow[]>`
       update stays set name = ${b.name.trim()}, address = ${b.address?.trim() || null}, city = ${b.city ?? null}, country_code = ${b.countryCode?.toUpperCase() ?? null},
         latitude = ${b.latitude ?? null}, longitude = ${b.longitude ?? null}, check_in = ${b.checkIn}, check_out = ${b.checkOut},
+        check_in_time = ${b.checkInTime ?? null}, check_out_time = ${b.checkOutTime ?? null},
         image = coalesce(${picture?.data ?? null}, image), image_type = coalesce(${picture?.type ?? null}, image_type)
       where id = ${request.params.id}
       returning ${columns(sql)}`;

@@ -14,6 +14,8 @@ struct Stay: Decodable, Identifiable, Hashable {
     var longitude: Double?
     var checkIn: String
     var checkOut: String
+    var checkInTime: String?
+    var checkOutTime: String?
     var hasImage: Bool
 
     var checkInDate: Date? { StayDay.date(checkIn) }
@@ -56,6 +58,8 @@ struct StayDraft: Encodable {
     var longitude: Double?
     var checkIn: String
     var checkOut: String
+    var checkInTime: String?
+    var checkOutTime: String?
     var imageUrl: String?
     var imageBase64: String?
 }
@@ -69,6 +73,17 @@ enum StayDay {
 
     static func string(_ date: Date) -> String {
         date.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+    }
+
+    static func time(_ text: String?) -> Date? {
+        guard let parts = text?.split(separator: ":").compactMap({ Int($0) }), parts.count == 2 else { return nil }
+        return Calendar.current.date(from: DateComponents(year: 2000, month: 1, day: 1, hour: parts[0], minute: parts[1]))
+    }
+
+    static func timeString(_ date: Date?) -> String? {
+        guard let date else { return nil }
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
     static func range(_ stay: Stay) -> String {

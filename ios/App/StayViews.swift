@@ -19,6 +19,8 @@ struct StayForm {
     var imageUrl: String?
     var imageData: Data?
     var hasDates = false
+    var checkInTime: Date?
+    var checkOutTime: Date?
 
     init() {}
 
@@ -26,6 +28,8 @@ struct StayForm {
         name = stay.name
         checkIn = stay.checkInDate ?? checkIn
         checkOut = stay.checkOutDate ?? checkOut
+        checkInTime = StayDay.time(stay.checkInTime)
+        checkOutTime = StayDay.time(stay.checkOutTime)
         address = stay.address ?? ""
         url = stay.url
         provider = stay.provider
@@ -78,6 +82,8 @@ struct StayForm {
                 .filter { !$0.isEmpty }
                 .joined(separator: ", ")
         }
+        checkInTime = checkInTime ?? StayDay.time(listing.checkInFrom)
+        checkOutTime = checkOutTime ?? StayDay.time(listing.checkOutUntil)
         if latitude == nil, let lat = listing.lat, let lng = listing.lng {
             latitude = lat
             longitude = lng
@@ -127,7 +133,9 @@ struct StayEditorView: View {
             }
             Section {
                 DatePicker("stay.check_in", selection: $form.checkIn, displayedComponents: .date)
+                timeRow("stay.check_in_from", time: $form.checkInTime, fallback: "15:00")
                 DatePicker("stay.check_out", selection: $form.checkOut, in: form.checkIn..., displayedComponents: .date)
+                timeRow("stay.check_out_until", time: $form.checkOutTime, fallback: "11:00")
             } footer: {
                 Text("stay.nights \(max(nights, 0))")
             }
@@ -162,6 +170,17 @@ struct StayEditorView: View {
         }
         .onChange(of: form.checkIn) { _, start in
             if form.checkOut < start { form.checkOut = start }
+        }
+    }
+
+    @ViewBuilder
+    private func timeRow(_ title: LocalizedStringKey, time: Binding<Date?>, fallback: String) -> some View {
+        if let value = time.wrappedValue {
+            DatePicker(title, selection: Binding(get: { value }, set: { time.wrappedValue = $0 }), displayedComponents: .hourAndMinute)
+        } else {
+            LabeledContent(title) {
+                Button("stay.add_time") { time.wrappedValue = StayDay.time(fallback) }
+            }
         }
     }
 
@@ -207,6 +226,8 @@ struct StayEditorView: View {
             longitude: form.longitude,
             checkIn: StayDay.string(form.checkIn),
             checkOut: StayDay.string(form.checkOut),
+            checkInTime: StayDay.timeString(form.checkInTime),
+            checkOutTime: StayDay.timeString(form.checkOutTime),
             imageUrl: form.imageData == nil ? form.imageUrl : nil,
             imageBase64: form.imageData?.base64EncodedString()
         )
@@ -298,11 +319,9 @@ struct AddStayView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
-        if form.name.isEmpty || (form.provider != "airbnb" && (!form.hasDates || form.address.isEmpty)) {
-            let page = await PageScraper().scrape(url)
-            form.apply(redirects: page.urls)
-            if let listing = page.listing { form.apply(listing: listing) }
-        }
+        let page = await PageScraper().scrape(url)
+        form.apply(redirects: page.urls)
+        if let listing = page.listing { form.apply(listing: listing) }
         if let image = form.imageUrl.flatMap(URL.init(string:)) {
             form.imageData = await StayPhoto.download(image)
         }
@@ -340,8 +359,8 @@ struct StayDetailView: View {
                     .padding(.vertical, 2)
                 }
                 Section {
-                    LabeledContent("stay.check_in") { Text(day(stay.checkInDate)) }
-                    LabeledContent("stay.check_out") { Text(day(stay.checkOutDate)) }
+                    LabeledContent("stay.check_in") { moment(stay.checkInDate, time: stay.checkInTime.map { (time: String) -> LocalizedStringKey in "stay.from_time \(time)" }) }
+                    LabeledContent("stay.check_out") { moment(stay.checkOutDate, time: stay.checkOutTime.map { (time: String) -> LocalizedStringKey in "stay.until_time \(time)" }) }
                     LabeledContent("stay.length") { Text("stay.nights \(stay.nights)") }
                 }
                 if stay.address != nil || stay.coordinate != nil {
@@ -396,6 +415,15 @@ struct StayDetailView: View {
                 NavigationStack {
                     StayEditorView(form: StayForm(stay: stay), existing: stay, onSaved: { _ in isEditing = false }, onCancel: { isEditing = false })
                 }
+            }
+        }
+    }
+
+    private func moment(_ date: Date?, time: LocalizedStringKey?) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text(day(date))
+            if let time {
+                Text(time).font(.subheadline.weight(.semibold))
             }
         }
     }
