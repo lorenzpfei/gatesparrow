@@ -51,7 +51,8 @@ final class PageScraper: NSObject, WKNavigationDelegate {
                 if listing.isComplete { break }
             }
         }
-        return (urls, best ?? (await read(requireLodging: false)))
+        if let best { return (urls, best) }
+        return (urls, await read(requireLodging: false))
     }
 
     private func read(requireLodging: Bool) async -> ScrapedListing? {
