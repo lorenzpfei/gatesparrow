@@ -11,11 +11,13 @@ struct FlightStats {
     private(set) var countries = 0
     private(set) var airlines = 0
     private(set) var longest: (route: String, km: Double)?
+    private(set) var stays = 0
+    private(set) var nights = 0
 
     var earthLaps: Double { distanceKm / Self.earthCircumferenceKm }
     var moonShare: Double { distanceKm / Self.moonDistanceKm }
 
-    init(_ all: [Flight]) {
+    init(_ all: [Flight], stays pastStays: [Stay] = []) {
         let flown = all.filter { $0.state != "cancelled" }
         flights = flown.count
         var airportCodes = Set<String>()
@@ -37,6 +39,9 @@ struct FlightStats {
                 flightTime += end.timeIntervalSince(start)
             }
         }
+        countryCodes.formUnion(pastStays.compactMap(\.countryCode))
+        stays = pastStays.count
+        nights = pastStays.reduce(0) { $0 + $1.nights }
         airports = airportCodes.count
         countries = countryCodes.count
         airlines = airlineCodes.count
@@ -49,7 +54,7 @@ private extension Flight {
 
 private struct MonthGroup: Identifiable {
     var id: String
-    var flights: [Flight]
+    var items: [TripItem]
 
     var title: String {
         let parts = id.split(separator: "-").compactMap { Int($0) }
@@ -62,8 +67,10 @@ struct PastFlightsView: View {
     @Environment(FlightStore.self) private var store
     @State private var year: Int?
 
+    private var pastStays: [Stay] { store.stays.filter(\.isPast) }
+
     private var years: [Int] {
-        Set(store.pastFlights.compactMap(\.year)).sorted(by: >)
+        Set(store.pastFlights.compactMap(\.year) + pastStays.compactMap { Int($0.checkIn.prefix(4)) }).sorted(by: >)
     }
 
     private var shown: [Flight] {
@@ -71,14 +78,19 @@ struct PastFlightsView: View {
         return store.pastFlights.filter { $0.year == year }
     }
 
+    private var shownStays: [Stay] {
+        guard let year else { return pastStays }
+        return pastStays.filter { Int($0.checkIn.prefix(4)) == year }
+    }
+
     private var months: [MonthGroup] {
         var groups: [MonthGroup] = []
-        for flight in shown {
-            let key = String(flight.date.prefix(7))
+        for item in TripItem.merged(flights: shown, stays: shownStays, descending: true) {
+            let key = String(item.day.prefix(7))
             if groups.last?.id == key {
-                groups[groups.count - 1].flights.append(flight)
+                groups[groups.count - 1].items.append(item)
             } else {
-                groups.append(MonthGroup(id: key, flights: [flight]))
+                groups.append(MonthGroup(id: key, items: [item]))
             }
         }
         return groups
@@ -89,6 +101,7 @@ struct PastFlightsView: View {
             content
                 .navigationTitle("past.title")
                 .navigationDestination(for: Int.self) { FlightDetailView(flightId: $0) }
+                .navigationDestination(for: StayRoute.self) { StayDetailView(stayId: $0.id) }
                 .toolbar {
                     if years.count > 1 {
                         ToolbarItem(placement: .primaryAction) {
@@ -107,12 +120,12 @@ struct PastFlightsView: View {
 
     @ViewBuilder
     private var content: some View {
-        if store.client == nil || (store.pastFlights.isEmpty && store.hasLoadedPast) {
+        if store.client == nil || (store.pastFlights.isEmpty && pastStays.isEmpty && store.hasLoadedPast) {
             ContentUnavailableView("past.empty.title", systemImage: "clock.arrow.circlepath", description: Text("past.empty.description"))
-        } else if store.pastFlights.isEmpty {
+        } else if store.pastFlights.isEmpty && pastStays.isEmpty {
             ProgressView()
         } else {
-            let stats = FlightStats(shown)
+            let stats = FlightStats(shown, stays: shownStays)
             List {
                 Section {
                     DistanceSummary(stats: stats)
@@ -130,16 +143,30 @@ struct PastFlightsView: View {
                             Text(verbatim: "\(longest.route), \(distance(longest.km))")
                         }
                     }
+                    if stats.stays > 0 {
+                        LabeledContent("past.stays") { Text(stats.stays, format: .number) }
+                        LabeledContent("past.nights") { Text(stats.nights, format: .number) }
+                    }
                 }
                 ForEach(months) { month in
                     Section(month.title) {
-                        ForEach(month.flights) { flight in
-                            NavigationLink(value: flight.id) { PastFlightRow(flight: flight) }
-                                .swipeActions {
-                                    Button("action.delete", systemImage: "trash", role: .destructive) {
-                                        Task { await store.delete(flight) }
+                        ForEach(month.items) { item in
+                            switch item {
+                            case .flight(let flight):
+                                NavigationLink(value: flight.id) { PastFlightRow(flight: flight) }
+                                    .swipeActions {
+                                        Button("action.delete", systemImage: "trash", role: .destructive) {
+                                            Task { await store.delete(flight) }
+                                        }
                                     }
-                                }
+                            case .stay(let stay):
+                                NavigationLink(value: StayRoute(id: stay.id)) { StayRow(stay: stay) }
+                                    .swipeActions {
+                                        Button("action.delete", systemImage: "trash", role: .destructive) {
+                                            Task { await store.delete(stay) }
+                                        }
+                                    }
+                            }
                         }
                     }
                 }

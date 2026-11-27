@@ -31,15 +31,31 @@ struct GateSparrowApp: App {
 
     var body: some Scene {
         WindowGroup {
-            TabView {
-                Tab("list.title", systemImage: "airplane") { FlightListView() }
-                Tab("past.tab", systemImage: "clock.arrow.circlepath") { PastFlightsView() }
-            }
-            .environment(appDelegate.store)
-            .tint(Palette.accent)
+            RootView()
+                .environment(appDelegate.store)
+                .tint(Palette.accent)
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await appDelegate.store.refresh() } }
+            guard phase == .active else { return }
+            appDelegate.store.takeSharedStayLink()
+            Task { await appDelegate.store.refresh() }
+        }
+    }
+}
+
+private struct RootView: View {
+    @Environment(FlightStore.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        TabView {
+            Tab("list.title", systemImage: "airplane") { FlightListView() }
+            Tab("past.tab", systemImage: "clock.arrow.circlepath") { PastFlightsView() }
+        }
+        .sheet(item: $store.pendingStayLink) { pending in
+            NavigationStack {
+                AddStayView(initialLink: pending.link) { store.pendingStayLink = nil }
+            }
         }
     }
 }

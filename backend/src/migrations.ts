@@ -143,4 +143,25 @@ alter table flights add column arrival_data_at timestamptz;
 alter table flights add column schedule jsonb;
 `,
   },
+  {
+    name: "010_stays",
+    sql: `
+create table stays (
+  id bigserial primary key,
+  name text not null,
+  url text,
+  provider text,
+  address text,
+  city text,
+  country_code text,
+  latitude double precision,
+  longitude double precision,
+  check_in date not null,
+  check_out date not null,
+  image bytea,
+  image_type text,
+  created_at timestamptz not null default now()
+);
+`,
+  },
 ];

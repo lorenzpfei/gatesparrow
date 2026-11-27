@@ -18,6 +18,7 @@ struct FlightListView: View {
             content
                 .navigationTitle("list.title")
                 .navigationDestination(for: Int.self) { FlightDetailView(flightId: $0) }
+                .navigationDestination(for: StayRoute.self) { StayDetailView(stayId: $0.id) }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("settings.title", systemImage: "gearshape") { isEditingSettings = true }
@@ -49,9 +50,9 @@ struct FlightListView: View {
                 Button("settings.title") { isEditingSettings = true }
                     .buttonStyle(.prominent)
             }
-        } else if store.flights.isEmpty && !store.hasLoaded {
+        } else if store.flights.isEmpty && store.stays.isEmpty && !store.hasLoaded {
             ProgressView()
-        } else if store.flights.isEmpty {
+        } else if store.flights.isEmpty && store.stays.isEmpty {
             ContentUnavailableView {
                 Label("list.empty.title", systemImage: "airplane")
             } description: {
@@ -76,11 +77,22 @@ struct FlightListView: View {
                     }
                 }
                 let others = store.flights.filter { $0.id != hero?.id }
-                if !others.isEmpty {
+                let stays = store.stays.filter { !$0.isPast }
+                if !others.isEmpty || !stays.isEmpty {
                     Section("list.section.upcoming") {
-                        ForEach(others) { flight in
-                            NavigationLink(value: flight.id) { FlightRow(flight: flight) }
-                                .deleteSwipe(flight, store: store)
+                        ForEach(TripItem.merged(flights: others, stays: stays)) { item in
+                            switch item {
+                            case .flight(let flight):
+                                NavigationLink(value: flight.id) { FlightRow(flight: flight) }
+                                    .deleteSwipe(flight, store: store)
+                            case .stay(let stay):
+                                NavigationLink(value: StayRoute(id: stay.id)) { StayRow(stay: stay) }
+                                    .swipeActions {
+                                        Button("action.delete", systemImage: "trash", role: .destructive) {
+                                            Task { await store.delete(stay) }
+                                        }
+                                    }
+                            }
                         }
                     }
                 }

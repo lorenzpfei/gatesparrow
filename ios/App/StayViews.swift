@@ -1,0 +1,388 @@
+import MapKit
+import SwiftUI
+
+struct StayRoute: Hashable {
+    let id: Int
+}
+
+struct StayForm {
+    var name = ""
+    var checkIn = Calendar.current.startOfDay(for: .now)
+    var checkOut = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: .now)) ?? .now
+    var address = ""
+    var url: String?
+    var provider: String?
+    var city: String?
+    var countryCode: String?
+    var latitude: Double?
+    var longitude: Double?
+    var imageUrl: String?
+    var imageData: Data?
+
+    init() {}
+
+    init(stay: Stay) {
+        name = stay.name
+        checkIn = stay.checkInDate ?? checkIn
+        checkOut = stay.checkOutDate ?? checkOut
+        address = stay.address ?? ""
+        url = stay.url
+        provider = stay.provider
+        city = stay.city
+        countryCode = stay.countryCode
+        latitude = stay.latitude
+        longitude = stay.longitude
+    }
+
+    init(preview: StayPreview) {
+        name = preview.name ?? ""
+        if let start = preview.checkIn.flatMap(StayDay.date) { checkIn = start }
+        if let end = preview.checkOut.flatMap(StayDay.date) { checkOut = end }
+        address = preview.address ?? ""
+        url = preview.url
+        provider = preview.provider
+        city = preview.city
+        latitude = preview.latitude
+        longitude = preview.longitude
+        imageUrl = preview.imageUrl
+    }
+
+    mutating func apply(pageTitle title: String) {
+        var cleaned = title.replacing(#/\s*\([^)]*\)\s*$/#, with: "")
+        if let comma = cleaned.range(of: ", ", options: .backwards) {
+            if city == nil { city = String(cleaned[comma.upperBound...]) }
+            cleaned = String(cleaned[..<comma.lowerBound])
+        }
+        if !cleaned.isEmpty { name = cleaned }
+    }
+}
+
+struct StayEditorView: View {
+    let existing: Stay?
+    let onSaved: (Stay) -> Void
+    let onCancel: () -> Void
+    @Environment(FlightStore.self) private var store
+    @State private var form: StayForm
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+    private let initialAddress: String
+
+    init(form: StayForm, existing: Stay? = nil, onSaved: @escaping (Stay) -> Void, onCancel: @escaping () -> Void) {
+        self.existing = existing
+        self.onSaved = onSaved
+        self.onCancel = onCancel
+        _form = State(initialValue: form)
+        initialAddress = form.address
+    }
+
+    private var nights: Int {
+        Calendar.current.dateComponents([.day], from: form.checkIn, to: form.checkOut).day ?? 0
+    }
+
+    private var canSave: Bool {
+        !form.name.trimmingCharacters(in: .whitespaces).isEmpty && nights >= 0 && !isSaving
+    }
+
+    var body: some View {
+        Form {
+            if form.imageData != nil || form.imageUrl != nil || existing?.hasImage == true {
+                Section {
+                    image
+                        .frame(height: 180)
+                        .frame(maxWidth: .infinity)
+                        .clipped()
+                        .listRowInsets(EdgeInsets())
+                }
+            }
+            Section("stay.name") {
+                TextField("stay.name_placeholder", text: $form.name)
+            }
+            Section {
+                DatePicker("stay.check_in", selection: $form.checkIn, displayedComponents: .date)
+                DatePicker("stay.check_out", selection: $form.checkOut, in: form.checkIn..., displayedComponents: .date)
+            } footer: {
+                Text("stay.nights \(max(nights, 0))")
+            }
+            Section {
+                TextField("stay.address_placeholder", text: $form.address, axis: .vertical)
+                    .lineLimit(2...4)
+            } header: {
+                Text("stay.address")
+            } footer: {
+                if form.provider == "airbnb" && form.address.isEmpty {
+                    Text("stay.address_airbnb_footer")
+                }
+            }
+            if let errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.critical)
+            }
+        }
+        .navigationTitle(LocalizedStringKey(existing == nil ? "stay.add_title" : "stay.edit_title"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("action.cancel", action: onCancel)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                if isSaving {
+                    ProgressView()
+                } else {
+                    Button("action.save") { Task { await save() } }.disabled(!canSave)
+                }
+            }
+        }
+        .onChange(of: form.checkIn) { _, start in
+            if form.checkOut < start { form.checkOut = start }
+        }
+    }
+
+    @ViewBuilder
+    private var image: some View {
+        if let data = form.imageData, let picture = UIImage(data: data) {
+            Image(uiImage: picture).resizable().scaledToFill()
+        } else if let url = form.imageUrl.flatMap(URL.init(string:)) {
+            AsyncImage(url: url) { picture in
+                picture.resizable().scaledToFill()
+            } placeholder: {
+                Rectangle().fill(Palette.accentSoft)
+            }
+        } else if let existing {
+            StayImage(stay: existing)
+        }
+    }
+
+    private func save() async {
+        guard let client = store.client else { return }
+        isSaving = true
+        defer { isSaving = false }
+        var form = form
+        let address = form.address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lookUpAddress = !address.isEmpty && (address != initialAddress || form.latitude == nil)
+        if lookUpAddress || form.countryCode == nil,
+           let place = await StayGeocoder.place(address: lookUpAddress ? address : nil, latitude: form.latitude, longitude: form.longitude) {
+            if lookUpAddress {
+                form.latitude = place.latitude ?? form.latitude
+                form.longitude = place.longitude ?? form.longitude
+            }
+            form.city = form.city ?? place.city
+            form.countryCode = place.countryCode ?? form.countryCode
+        }
+        let draft = StayDraft(
+            name: form.name.trimmingCharacters(in: .whitespaces),
+            url: form.url,
+            provider: form.provider,
+            address: address.isEmpty ? nil : address,
+            city: form.city,
+            countryCode: form.countryCode,
+            latitude: form.latitude,
+            longitude: form.longitude,
+            checkIn: StayDay.string(form.checkIn),
+            checkOut: StayDay.string(form.checkOut),
+            imageUrl: form.imageData == nil ? form.imageUrl : nil,
+            imageBase64: form.imageData?.base64EncodedString()
+        )
+        do {
+            let stay = if let existing { try await client.updateStay(id: existing.id, draft) } else { try await client.addStay(draft) }
+            await store.refreshStays()
+            onSaved(stay)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+struct AddStayView: View {
+    private enum Phase { case link, loading, edit(StayForm) }
+
+    var initialLink: String?
+    let onDone: () -> Void
+    @Environment(FlightStore.self) private var store
+    @State private var phase = Phase.link
+    @State private var link = ""
+    @State private var errorMessage: String?
+
+    var body: some View {
+        Group {
+            switch phase {
+            case .link:
+                linkForm
+            case .loading:
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("stay.loading").foregroundStyle(Palette.inkSecondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .edit(let form):
+                StayEditorView(form: form, onSaved: { _ in onDone() }, onCancel: onDone)
+            }
+        }
+        .navigationTitle("stay.add_title")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .task {
+            guard let initialLink, link.isEmpty else { return }
+            link = initialLink
+            await load()
+        }
+    }
+
+    private var linkForm: some View {
+        Form {
+            Section {
+                TextField("stay.link_placeholder", text: $link, axis: .vertical)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                PasteButton(payloadType: String.self) { texts in
+                    guard let text = texts.first else { return }
+                    Task { @MainActor in
+                        link = text
+                        await load()
+                    }
+                }
+            } footer: {
+                Text("stay.link_footer")
+            }
+            Section {
+                Button("stay.continue") { Task { await load() } }
+                    .disabled(StayLinks.firstURL(in: link) == nil)
+                Button("stay.without_link") { phase = .edit(StayForm()) }
+            }
+            if let errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.critical)
+            }
+        }
+    }
+
+    private func load() async {
+        guard let url = StayLinks.firstURL(in: link), let client = store.client else { return }
+        phase = .loading
+        var form = StayForm()
+        form.url = url.absoluteString
+        do {
+            form = StayForm(preview: try await client.previewStay(url: url.absoluteString))
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        if form.imageUrl == nil || form.name.isEmpty || form.provider == "booking", let page = URL(string: form.url ?? url.absoluteString) {
+            let device = await DeviceLinkPreview.fetch(page)
+            if form.imageUrl == nil { form.imageData = device.image }
+            if let title = device.title, form.name.isEmpty || form.provider == "booking" { form.apply(pageTitle: title) }
+        }
+        phase = .edit(form)
+    }
+}
+
+struct StayDetailView: View {
+    let stayId: Int
+    @Environment(FlightStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var isEditing = false
+    @State private var isConfirmingDelete = false
+
+    private var stay: Stay? { store.stays.first { $0.id == stayId } }
+
+    var body: some View {
+        List {
+            if let stay {
+                if stay.hasImage {
+                    Section {
+                        StayImage(stay: stay)
+                            .frame(height: 220)
+                            .listRowInsets(EdgeInsets())
+                    }
+                }
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(stay.name).font(.title2.weight(.bold))
+                        if let city = stay.city {
+                            Text(city).foregroundStyle(Palette.inkSecondary)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                Section {
+                    LabeledContent("stay.check_in") { Text(day(stay.checkInDate)) }
+                    LabeledContent("stay.check_out") { Text(day(stay.checkOutDate)) }
+                    LabeledContent("stay.length") { Text("stay.nights \(stay.nights)") }
+                }
+                if stay.address != nil || stay.coordinate != nil {
+                    Section("stay.address") {
+                        if let coordinate = stay.coordinate {
+                            Map(initialPosition: .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 1500, longitudinalMeters: 1500)), interactionModes: []) {
+                                Marker(stay.name, coordinate: coordinate)
+                            }
+                            .frame(height: 180)
+                            .listRowInsets(EdgeInsets())
+                        }
+                        if let address = stay.address {
+                            Text(address).textSelection(.enabled)
+                        }
+                        if let maps = mapsURL(stay) {
+                            Button("stay.open_in_maps", systemImage: "map") { openURL(maps) }
+                        }
+                    }
+                }
+                if let url = stay.url.flatMap(URL.init(string:)) {
+                    Section {
+                        Link(destination: url) {
+                            Label(LocalizedStringKey(listingLabel(stay)), systemImage: "arrow.up.right.square")
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(stay?.name ?? "")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if stay != nil {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("action.edit") { isEditing = true }
+                }
+                ToolbarItem(placement: .secondaryAction) {
+                    Button("action.delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
+                }
+            }
+        }
+        .confirmationDialog("stay.delete.confirm", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
+            Button("action.delete", role: .destructive) {
+                guard let stay else { return }
+                Task {
+                    await store.delete(stay)
+                    dismiss()
+                }
+            }
+        }
+        .sheet(isPresented: $isEditing) {
+            if let stay {
+                NavigationStack {
+                    StayEditorView(form: StayForm(stay: stay), existing: stay, onSaved: { _ in isEditing = false }, onCancel: { isEditing = false })
+                }
+            }
+        }
+    }
+
+    private func day(_ date: Date?) -> String {
+        date?.formatted(.dateTime.weekday(.wide).day().month(.wide).year()) ?? "–"
+    }
+
+    private func listingLabel(_ stay: Stay) -> String {
+        switch stay.provider {
+        case "airbnb": "stay.open_airbnb"
+        case "booking": "stay.open_booking"
+        default: "stay.open_link"
+        }
+    }
+
+    private func mapsURL(_ stay: Stay) -> URL? {
+        var components = URLComponents(string: "https://maps.apple.com/")
+        if let coordinate = stay.coordinate {
+            components?.queryItems = [URLQueryItem(name: "q", value: stay.name), URLQueryItem(name: "ll", value: "\(coordinate.latitude),\(coordinate.longitude)")]
+        } else if let address = stay.address {
+            components?.queryItems = [URLQueryItem(name: "q", value: address)]
+        }
+        return components?.queryItems == nil ? nil : components?.url
+    }
+}

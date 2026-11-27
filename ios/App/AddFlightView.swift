@@ -3,6 +3,7 @@ import SwiftUI
 enum AddStep: Hashable {
     case calendar
     case trip
+    case stay
 }
 
 struct AddFlightView: View {
@@ -106,6 +107,8 @@ struct AddFlightView: View {
                 switch step {
                 case .calendar:
                     CalendarImportView()
+                case .stay:
+                    AddStayView(onDone: finish)
                 case .trip:
                     if let addedFlight {
                         SeatEditorView(flight: addedFlight, isAddingFlight: true, onSaved: { _ in finish() }, onClose: finish)
@@ -249,6 +252,9 @@ struct AddFlightView: View {
                 .tint(.primary)
                 NavigationLink(value: AddStep.calendar) {
                     moreRow("add.from_calendar", symbol: "calendar.badge.plus")
+                }
+                NavigationLink(value: AddStep.stay) {
+                    moreRow("add.stay", symbol: "bed.double")
                 }
             }
         }

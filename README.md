@@ -103,6 +103,9 @@ All routes except `/health` and `/internal/tick` need `Authorization: Bearer $AP
 | `GET /flights/past` | All finished flights, newest first, for the history tab and its statistics |
 | `PATCH /flights/:id {seats, boardingGroup?, checkedBags?}` | Stores seats (like `12A`), boarding group and whether bags were checked; seats and group appear in the Live Activity header |
 | `DELETE /flights/:id` | Ends a running Live Activity and deletes the flight |
+| `POST /stays/preview {url}` | Name, image, city, coordinates and, where the link carries them, check-in and check-out for an Airbnb or Booking.com link |
+| `GET /stays`, `POST /stays`, `PATCH /stays/:id`, `DELETE /stays/:id` | Stays (hotels, apartments) shown between flights; `POST` and `PATCH` take `imageUrl` or `imageBase64` |
+| `GET /stays/:id/image` | The stored image of a stay |
 | `POST /devices/push-to-start-token {token}` | |
 | `POST /devices/device-token {token}` | Regular APNs token for alerts when no Live Activity runs |
 | `POST /flights/:id/live-activity {activityId, pushToken}` | |
@@ -121,6 +124,15 @@ Airline logos are downloaded once by the app from an unofficial image CDN (`pics
 The app registers the push-to-start token, the regular device token and the token of every running Live Activity with the backend. All visible text lives in `ios/Shared/Localizable.xcstrings` (English and German); push alerts reference its `alert.*` keys.
 
 `ContentState` dates are Unix seconds (`Int`), not `Date`, because ActivityKit decodes `Date` as seconds since 2001. `backend/test/contentState.test.ts` checks that the Swift struct and the backend payload have the same keys and types.
+
+### Stays
+
+Stays are added by sharing a link from the Airbnb or Booking.com app to the GateSparrow share extension, by pasting the link, or by hand. Neither service offers an API for a guest's own bookings, so the backend only reads the public listing page:
+
+- Airbnb: the listing page returns name, image, city and approximate coordinates (Airbnb shows the exact address only inside a booking). A shared listing link carries no dates.
+- Booking.com: the short share link redirects to a URL with `checkin` and `checkout`, which the backend keeps. The hotel page itself sits behind a JavaScript bot check, so the app fills in name and image with Apple's on-device link preview (`LPMetadataProvider`).
+
+Missing dates and the address are entered in the app, which geocodes the address on the device for the map and the country. Images are stored in the database.
 
 ## Known limits
 

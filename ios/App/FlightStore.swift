@@ -7,6 +7,8 @@ final class FlightStore {
     private(set) var settings = SettingsKeychain.load()
     private(set) var flights: [Flight] = []
     private(set) var pastFlights: [Flight] = []
+    private(set) var stays: [Stay] = []
+    var pendingStayLink: PendingStayLink?
     private(set) var hasLoaded = false
     private(set) var hasLoadedPast = false
     var errorMessage: String?
@@ -30,7 +32,9 @@ final class FlightStore {
     func refresh() async {
         guard let client else { return }
         do {
+            async let loadedStays = client.stays()
             flights = try await client.flights()
+            stays = try await loadedStays
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
@@ -53,6 +57,32 @@ final class FlightStore {
         }
         hasLoadedPast = true
         _ = await AirlineLogoLoader.loadMissing(Set(pastFlights.map { airlineDesignator(of: $0.attributes?.ident ?? $0.ident) }))
+    }
+
+    func refreshStays() async {
+        guard let client else { return }
+        do {
+            stays = try await client.stays()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func delete(_ stay: Stay) async {
+        do {
+            try await client?.deleteStay(id: stay.id)
+            stays.removeAll { $0.id == stay.id }
+            StayImageCache.shared.forget(stay.id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func takeSharedStayLink() {
+        let defaults = UserDefaults(suiteName: SharedStayLink.appGroup)
+        guard let link = defaults?.string(forKey: SharedStayLink.key) else { return }
+        defaults?.removeObject(forKey: SharedStayLink.key)
+        pendingStayLink = PendingStayLink(link: link)
     }
 
     func delete(_ flight: Flight) async {
@@ -135,4 +165,9 @@ final class FlightStore {
             errorMessage = error.localizedDescription
         }
     }
+}
+
+struct PendingStayLink: Identifiable {
+    let id = UUID()
+    let link: String
 }

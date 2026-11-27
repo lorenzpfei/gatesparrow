@@ -97,6 +97,30 @@ struct APIClient {
         return .added(try Self.decoder.decode(Flight.self, from: data))
     }
 
+    func stays() async throws -> [Stay] {
+        try Self.decoder.decode([Stay].self, from: await send("GET", "stays").0)
+    }
+
+    func previewStay(url: String) async throws -> StayPreview {
+        try Self.decoder.decode(StayPreview.self, from: await send("POST", "stays/preview", body: ["url": url]).0)
+    }
+
+    func addStay(_ draft: StayDraft) async throws -> Stay {
+        try Self.decoder.decode(Stay.self, from: await send("POST", "stays", body: draft).0)
+    }
+
+    func updateStay(id: Int, _ draft: StayDraft) async throws -> Stay {
+        try Self.decoder.decode(Stay.self, from: await send("PATCH", "stays/\(id)", body: draft).0)
+    }
+
+    func deleteStay(id: Int) async throws {
+        _ = try await send("DELETE", "stays/\(id)")
+    }
+
+    func stayImage(id: Int) async throws -> Data {
+        try await send("GET", "stays/\(id)/image").0
+    }
+
     func deleteFlight(id: Int) async throws {
         _ = try await send("DELETE", "flights/\(id)")
     }
