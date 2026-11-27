@@ -21,6 +21,8 @@ struct StayForm {
     var hasDates = false
     var checkInTime: Date?
     var checkOutTime: Date?
+    var directions = ""
+    var checkInNotes = ""
 
     init() {}
 
@@ -30,6 +32,8 @@ struct StayForm {
         checkOut = stay.checkOutDate ?? checkOut
         checkInTime = StayDay.time(stay.checkInTime)
         checkOutTime = StayDay.time(stay.checkOutTime)
+        directions = stay.directions ?? ""
+        checkInNotes = stay.checkInNotes ?? ""
         address = stay.address ?? ""
         url = stay.url
         provider = stay.provider
@@ -149,6 +153,14 @@ struct StayEditorView: View {
                     Text("stay.address_airbnb_footer")
                 }
             }
+            Section("stay.directions") {
+                TextField("stay.directions_placeholder", text: $form.directions, axis: .vertical)
+                    .lineLimit(3...8)
+            }
+            Section("stay.check_in_notes") {
+                TextField("stay.check_in_notes_placeholder", text: $form.checkInNotes, axis: .vertical)
+                    .lineLimit(3...8)
+            }
             if let errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.critical)
             }
@@ -228,6 +240,8 @@ struct StayEditorView: View {
             checkOut: StayDay.string(form.checkOut),
             checkInTime: StayDay.timeString(form.checkInTime),
             checkOutTime: StayDay.timeString(form.checkOutTime),
+            directions: form.directions.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+            checkInNotes: form.checkInNotes.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
             imageUrl: form.imageData == nil ? form.imageUrl : nil,
             imageBase64: form.imageData?.base64EncodedString()
         )
@@ -380,6 +394,16 @@ struct StayDetailView: View {
                         }
                     }
                 }
+                if let directions = stay.directions {
+                    Section("stay.directions") {
+                        Text(directions).textSelection(.enabled)
+                    }
+                }
+                if let notes = stay.checkInNotes {
+                    Section("stay.check_in_notes") {
+                        Text(notes).textSelection(.enabled)
+                    }
+                }
                 if let url = stay.url.flatMap(URL.init(string:)) {
                     Section {
                         Link(destination: url) {
@@ -449,4 +473,8 @@ struct StayDetailView: View {
         }
         return components?.queryItems == nil ? nil : components?.url
     }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

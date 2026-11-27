@@ -16,6 +16,8 @@ struct Stay: Decodable, Identifiable, Hashable {
     var checkOut: String
     var checkInTime: String?
     var checkOutTime: String?
+    var directions: String?
+    var checkInNotes: String?
     var hasImage: Bool
 
     var checkInDate: Date? { StayDay.date(checkIn) }
@@ -60,6 +62,8 @@ struct StayDraft: Encodable {
     var checkOut: String
     var checkInTime: String?
     var checkOutTime: String?
+    var directions: String?
+    var checkInNotes: String?
     var imageUrl: String?
     var imageBase64: String?
 }

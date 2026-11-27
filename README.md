@@ -132,7 +132,7 @@ Stays are added by sharing a link from the Airbnb or Booking.com app to the Gate
 - Airbnb: the listing page returns name, image, city and approximate coordinates (Airbnb shows the exact address only inside a booking). A shared listing link carries no dates.
 - Booking.com: the hotel page sits behind a JavaScript bot check, and requests from data centers often get no redirect for the short share link. The app therefore opens the link in an invisible web view on the device, takes `checkin` and `checkout` from the redirect, reloads the bare hotel page (with Booking's app parameters it shows an "open in the app" page) and reads name, image and address from its schema.org data.
 
-Check-in and check-out times come from the same pages: Booking.com embeds them in the page data, Airbnb loads its house rules only after scrolling, so the web view scrolls the page and reads "Check-in ab 12:00" or "Check-in after 12:00" from the text. Missing dates and the address are entered in the app, which geocodes the address on the device for the map and the country. Images are stored in the database.
+Check-in and check-out times come from the same pages: Booking.com embeds them in the page data, Airbnb loads its house rules only after scrolling, so the web view scrolls the page and reads "Check-in ab 12:00" or "Check-in after 12:00" from the text. Missing dates and the address are entered in the app, which geocodes the address on the device for the map and the country. Directions and check-in info (door codes, key boxes) are separate free-text fields. Images are stored in the database.
 
 ## Known limits
 

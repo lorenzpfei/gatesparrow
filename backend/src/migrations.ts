@@ -171,4 +171,11 @@ alter table stays add column check_in_time text;
 alter table stays add column check_out_time text;
 `,
   },
+  {
+    name: "012_stay_notes",
+    sql: `
+alter table stays add column directions text;
+alter table stays add column check_in_notes text;
+`,
+  },
 ];

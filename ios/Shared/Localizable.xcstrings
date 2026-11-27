@@ -3885,6 +3885,40 @@
         }
       }
     },
+    "stay.check_in_notes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check-in info"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Infos zum Check-in"
+          }
+        }
+      }
+    },
+    "stay.check_in_notes_placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Door code, key box, host contact"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Türcode, Schlüsselbox, Kontakt zum Gastgeber"
+          }
+        }
+      }
+    },
     "stay.check_out": {
       "extractionState": "manual",
       "localizations": {
@@ -3949,6 +3983,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Diese Unterkunft löschen?"
+          }
+        }
+      }
+    },
+    "stay.directions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Directions"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wegbeschreibung"
+          }
+        }
+      }
+    },
+    "stay.directions_placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How to get there, parking, entrance"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anfahrt, Parken, Eingang"
           }
         }
       }
