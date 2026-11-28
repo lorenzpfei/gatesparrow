@@ -8,6 +8,8 @@ final class FlightStore {
     private(set) var flights: [Flight] = []
     private(set) var pastFlights: [Flight] = []
     private(set) var stays: [Stay] = []
+    private(set) var trips: [Trip] = []
+    private(set) var activities: [Activity] = []
     var pendingStayLink: PendingStayLink?
     private(set) var hasLoaded = false
     private(set) var hasLoadedPast = false
@@ -28,6 +30,8 @@ final class FlightStore {
         flights = cachedFlights ?? []
         pastFlights = cachedPast ?? []
         stays = APIClient.cached("stays") ?? []
+        trips = APIClient.cached("trips") ?? []
+        activities = APIClient.cached("activities") ?? []
         hasLoaded = cachedFlights != nil
         hasLoadedPast = cachedPast != nil
     }
@@ -39,6 +43,8 @@ final class FlightStore {
             flights = []
             pastFlights = []
             stays = []
+            trips = []
+            activities = []
             hasLoaded = false
             hasLoadedPast = false
         }
@@ -53,8 +59,15 @@ final class FlightStore {
         guard let client else { return }
         do {
             async let loadedStays = client.stays()
+            async let loadedPast = client.pastFlights()
+            async let loadedTrips = client.trips()
+            async let loadedActivities = client.activities()
             flights = try await client.flights()
             stays = try await loadedStays
+            pastFlights = try await loadedPast
+            trips = try await loadedTrips
+            activities = try await loadedActivities
+            hasLoadedPast = true
             succeeded()
             cacheDetails(client: client)
         } catch {
@@ -90,6 +103,60 @@ final class FlightStore {
         }
     }
 
+    func refreshTrips() async {
+        guard let client else { return }
+        do {
+            async let loadedActivities = client.activities()
+            trips = try await client.trips()
+            activities = try await loadedActivities
+        } catch {
+            failed(error)
+        }
+    }
+
+    func delete(_ trip: Trip) async {
+        do {
+            try await client?.deleteTrip(id: trip.id)
+            trips.removeAll { $0.id == trip.id }
+            activities.removeAll { $0.tripId == trip.id }
+            Task { await refreshTrips() }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func delete(_ activity: Activity) async {
+        do {
+            try await client?.deleteActivity(id: activity.id)
+            activities.removeAll { $0.id == activity.id }
+            ImageCache.shared.forget(activity.imageKey)
+            Task { await refreshTrips() }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    var currentTrip: Trip? {
+        let today = StayDay.string(.now)
+        return trips.first { $0.startDate <= today && today <= $0.endDate }
+            ?? trips.filter { $0.startDate > today }.min { $0.startDate < $1.startDate }
+    }
+
+    func contents(of trip: Trip) -> TripContents {
+        var seen = Set<Int>()
+        let tripFlights = (flights + pastFlights)
+            .filter { seen.insert($0.id).inserted && trip.startDate <= $0.date && $0.date <= trip.endDate && $0.state != "cancelled" }
+            .sorted { ($0.presentation?.departure.display ?? .distantFuture) < ($1.presentation?.departure.display ?? .distantFuture) }
+        let tripActivities = activities.filter { $0.tripId == trip.id }
+        return TripContents(
+            trip: trip,
+            flights: tripFlights,
+            stays: stays.filter { $0.checkIn <= trip.endDate && $0.checkOut >= trip.startDate }.sorted { $0.checkIn < $1.checkIn },
+            activities: tripActivities.filter { !$0.isIdea },
+            ideas: tripActivities.filter(\.isIdea)
+        )
+    }
+
     private func succeeded() {
         errorMessage = nil
         isOffline = false
@@ -107,9 +174,13 @@ final class FlightStore {
         caching?.cancel()
         let flightIds = flights.map(\.id) + pastFlights.map(\.id).filter { APIClient.cachedAt("flights/\($0)") == nil }
         let stays = self.stays
+        let activities = self.activities
         caching = Task {
-            for stay in stays where !Task.isCancelled {
-                _ = await StayImageCache.shared.load(stay, client: client)
+            for activity in activities where activity.hasImage && !Task.isCancelled {
+                _ = await ImageCache.shared.load(activity.imageKey) { try await client.activityImage(id: activity.id) }
+            }
+            for stay in stays where stay.hasImage && !Task.isCancelled {
+                _ = await ImageCache.shared.load(stay.imageKey) { try await client.stayImage(id: stay.id) }
             }
             for id in flightIds where !Task.isCancelled {
                 guard let flight = try? await client.flight(id: id) else { continue }
@@ -124,7 +195,7 @@ final class FlightStore {
         do {
             try await client?.deleteStay(id: stay.id)
             stays.removeAll { $0.id == stay.id }
-            StayImageCache.shared.forget(stay.id)
+            ImageCache.shared.forget(stay.imageKey)
             Task { await refreshStays() }
         } catch {
             errorMessage = error.localizedDescription

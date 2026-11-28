@@ -250,7 +250,7 @@ struct StayEditorView: View {
             if let existing {
                 stay = try await client.updateStay(id: existing.id, draft)
                 if draft.imageUrl != nil || draft.imageBase64 != nil {
-                    StayImageCache.shared.forget(stay.id)
+                    ImageCache.shared.forget(stay.imageKey)
                 }
             } else {
                 stay = try await client.addStay(draft)
@@ -350,10 +350,8 @@ struct StayDetailView: View {
     let stayId: Int
     @Environment(FlightStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     @State private var isEditing = false
     @State private var isConfirmingDelete = false
-    @State private var copiedAt: Date?
 
     private var stay: Stay? { store.stays.first { $0.id == stayId } }
 
@@ -381,40 +379,7 @@ struct StayDetailView: View {
                     LabeledContent("stay.check_out") { moment(stay.checkOutDate, time: stay.checkOutTime.map { (time: String) -> LocalizedStringKey in "stay.until_time \(time)" }) }
                     LabeledContent("stay.length") { Text("stay.nights \(stay.nights)") }
                 }
-                if stay.address != nil || stay.coordinate != nil {
-                    Section("stay.address") {
-                        if let coordinate = stay.coordinate {
-                            Map(initialPosition: .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 1500, longitudinalMeters: 1500)), interactionModes: []) {
-                                Marker(stay.name, coordinate: coordinate)
-                            }
-                            .frame(height: 180)
-                            .listRowInsets(EdgeInsets())
-                        }
-                        if let address = stay.address {
-                            Text(address).textSelection(.enabled)
-                        }
-                        if let maps = mapsURL(stay) {
-                            Button("stay.open_in_maps", systemImage: "map") { openURL(maps) }
-                        }
-                        if let google = googleMapsURL(stay) {
-                            Button("stay.open_in_google_maps", systemImage: "globe") { openURL(google) }
-                        }
-                        if let text = copyableLocation(stay) {
-                            Button {
-                                UIPasteboard.general.string = text
-                                copiedAt = .now
-                            } label: {
-                                Label(LocalizedStringKey(copiedAt == nil ? (stay.address == nil ? "stay.copy_coordinates" : "stay.copy_address") : "stay.copied"),
-                                      systemImage: copiedAt == nil ? "doc.on.doc" : "checkmark")
-                            }
-                            .task(id: copiedAt) {
-                                guard copiedAt != nil else { return }
-                                try? await Task.sleep(for: .seconds(2))
-                                copiedAt = nil
-                            }
-                        }
-                    }
-                }
+                AddressSection(name: stay.name, address: stay.address, coordinate: stay.coordinate)
                 if let directions = stay.directions {
                     Section("stay.directions") {
                         Text(directions).textSelection(.enabled)
@@ -484,29 +449,74 @@ struct StayDetailView: View {
         default: "stay.open_link"
         }
     }
+}
 
-    private func copyableLocation(_ stay: Stay) -> String? {
-        stay.address ?? stay.coordinate.map { "\($0.latitude), \($0.longitude)" }
+struct AddressSection: View {
+    let name: String
+    let address: String?
+    let coordinate: CLLocationCoordinate2D?
+    @Environment(\.openURL) private var openURL
+    @State private var copiedAt: Date?
+
+    var body: some View {
+        if address != nil || coordinate != nil {
+            Section("stay.address") {
+                if let coordinate {
+                    Map(initialPosition: .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 1500, longitudinalMeters: 1500)), interactionModes: []) {
+                        Marker(name, coordinate: coordinate)
+                    }
+                    .frame(height: 180)
+                    .listRowInsets(EdgeInsets())
+                }
+                if let address {
+                    Text(address).textSelection(.enabled)
+                }
+                if let maps = mapsURL {
+                    Button("stay.open_in_maps", systemImage: "map") { openURL(maps) }
+                }
+                if let google = googleMapsURL {
+                    Button("stay.open_in_google_maps", systemImage: "globe") { openURL(google) }
+                }
+                if let text = copyableLocation {
+                    Button {
+                        UIPasteboard.general.string = text
+                        copiedAt = .now
+                    } label: {
+                        Label(LocalizedStringKey(copiedAt == nil ? (address == nil ? "stay.copy_coordinates" : "stay.copy_address") : "stay.copied"),
+                              systemImage: copiedAt == nil ? "doc.on.doc" : "checkmark")
+                    }
+                    .task(id: copiedAt) {
+                        guard copiedAt != nil else { return }
+                        try? await Task.sleep(for: .seconds(2))
+                        copiedAt = nil
+                    }
+                }
+            }
+        }
     }
 
-    private func googleMapsURL(_ stay: Stay) -> URL? {
-        guard let query = copyableLocation(stay) else { return nil }
+    private var copyableLocation: String? {
+        address ?? coordinate.map { "\($0.latitude), \($0.longitude)" }
+    }
+
+    private var googleMapsURL: URL? {
+        guard let query = copyableLocation else { return nil }
         var components = URLComponents(string: "https://www.google.com/maps/search/")
         components?.queryItems = [URLQueryItem(name: "api", value: "1"), URLQueryItem(name: "query", value: query)]
         return components?.url
     }
 
-    private func mapsURL(_ stay: Stay) -> URL? {
+    private var mapsURL: URL? {
         var components = URLComponents(string: "https://maps.apple.com/")
-        if let coordinate = stay.coordinate {
-            components?.queryItems = [URLQueryItem(name: "q", value: stay.name), URLQueryItem(name: "ll", value: "\(coordinate.latitude),\(coordinate.longitude)")]
-        } else if let address = stay.address {
+        if let coordinate {
+            components?.queryItems = [URLQueryItem(name: "q", value: name), URLQueryItem(name: "ll", value: "\(coordinate.latitude),\(coordinate.longitude)")]
+        } else if let address {
             components?.queryItems = [URLQueryItem(name: "q", value: address)]
         }
         return components?.queryItems == nil ? nil : components?.url
     }
 }
 
-private extension String {
+extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
 }

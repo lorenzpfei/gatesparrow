@@ -1,0 +1,560 @@
+import SwiftUI
+
+struct ActivityImage: View {
+    let activity: Activity
+
+    var body: some View {
+        CachedImage(key: activity.imageKey, isAvailable: activity.hasImage) { try await $0.activityImage(id: activity.id) }
+    }
+}
+
+struct ActivityForm {
+    var tripId: Int
+    var name = ""
+    var url: String?
+    var address = ""
+    var city: String?
+    var countryCode: String?
+    var latitude: Double?
+    var longitude: Double?
+    var timeZone: String?
+    var isScheduled: Bool
+    var date: Date
+    var startTime: Date
+    var durationMinutes = 60
+    var durationFromSite = false
+    var openingHours: [OpeningHours] = []
+    var notes = ""
+    var imageUrl: String?
+    var imageData: Data?
+
+    init(trip: Trip, day: String?, time: String?, scheduled: Bool) {
+        tripId = trip.id
+        isScheduled = scheduled
+        date = day.flatMap(StayDay.date) ?? Self.defaultDay(trip)
+        startTime = StayDay.time(time ?? "10:00") ?? .now
+    }
+
+    init(activity: Activity, trip: Trip) {
+        self.init(trip: trip, day: activity.date, time: activity.startTime, scheduled: !activity.isIdea)
+        name = activity.name
+        url = activity.url
+        address = activity.address ?? ""
+        city = activity.city
+        countryCode = activity.countryCode
+        latitude = activity.latitude
+        longitude = activity.longitude
+        timeZone = activity.timeZone
+        durationMinutes = activity.durationMinutes
+        openingHours = activity.openingHours
+        notes = activity.notes ?? ""
+    }
+
+    mutating func apply(_ preview: ActivityPreview) {
+        name = preview.name ?? name
+        url = preview.url
+        address = preview.address ?? address
+        city = preview.city
+        latitude = preview.latitude
+        longitude = preview.longitude
+        imageUrl = preview.imageUrl
+        openingHours = preview.openingHours
+        if let minutes = preview.durationMinutes {
+            durationMinutes = minutes
+            durationFromSite = true
+        }
+        if let day = preview.date.flatMap(StayDay.date) {
+            date = day
+            isScheduled = true
+        }
+        if let time = StayDay.time(preview.startTime) { startTime = time }
+    }
+
+    private static func defaultDay(_ trip: Trip) -> Date {
+        let today = Calendar.current.startOfDay(for: .now)
+        guard let start = trip.start, let end = trip.end else { return today }
+        return (start...end).contains(today) ? today : start
+    }
+}
+
+struct AddActivityView: View {
+    private enum Phase { case link, loading, edit(ActivityForm) }
+
+    let trip: Trip
+    let day: String?
+    let time: String?
+    let scheduled: Bool
+    let onDone: () -> Void
+    @Environment(FlightStore.self) private var store
+    @State private var phase = Phase.link
+    @State private var link = ""
+
+    var body: some View {
+        Group {
+            switch phase {
+            case .link:
+                linkForm
+            case .loading:
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("activity.loading").foregroundStyle(Palette.inkSecondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .edit(let form):
+                ActivityEditorView(form: form, trip: trip, existing: nil, onDone: onDone)
+            }
+        }
+        .navigationTitle("activity.add")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if isLinkPhase {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("action.cancel", action: onDone)
+                }
+            }
+        }
+    }
+
+    private var isLinkPhase: Bool {
+        if case .link = phase { return true }
+        return false
+    }
+
+    private var emptyForm: ActivityForm {
+        ActivityForm(trip: trip, day: day, time: time, scheduled: scheduled)
+    }
+
+    private var linkForm: some View {
+        Form {
+            Section {
+                TextField("activity.link_placeholder", text: $link, axis: .vertical)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                PasteButton(payloadType: String.self) { texts in
+                    guard let text = texts.first else { return }
+                    Task { @MainActor in
+                        link = text
+                        await load()
+                    }
+                }
+            } footer: {
+                Text("activity.link_footer")
+            }
+            Section {
+                Button("stay.continue") { Task { await load() } }
+                    .disabled(StayLinks.firstURL(in: link) == nil)
+                Button("activity.without_link") { phase = .edit(emptyForm) }
+            }
+        }
+    }
+
+    private func load() async {
+        guard let url = StayLinks.firstURL(in: link), let client = store.client else { return }
+        phase = .loading
+        var form = emptyForm
+        form.url = url.absoluteString
+        if let preview = try? await client.previewActivity(url: url.absoluteString) {
+            form.apply(preview)
+        }
+        if form.name.isEmpty { form.name = url.host()?.replacing(#/^www\./#, with: "") ?? "" }
+        if let image = form.imageUrl.flatMap(URL.init(string:)) {
+            form.imageData = await StayPhoto.download(image)
+        }
+        phase = .edit(form)
+    }
+}
+
+struct ActivityEditorView: View {
+    let trip: Trip
+    let existing: Activity?
+    let onDone: () -> Void
+    @Environment(FlightStore.self) private var store
+    @State private var form: ActivityForm
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+    private let initialAddress: String
+
+    private static let durations = [15, 30, 45, 60, 75, 90, 120, 150, 180, 240, 300, 360, 480, 600]
+
+    init(form: ActivityForm, trip: Trip, existing: Activity?, onDone: @escaping () -> Void) {
+        self.trip = trip
+        self.existing = existing
+        self.onDone = onDone
+        _form = State(initialValue: form)
+        initialAddress = form.address
+    }
+
+    private var dateRange: ClosedRange<Date> {
+        let start = min(trip.start ?? form.date, form.date)
+        let end = max(trip.end ?? form.date, form.date)
+        return start...end
+    }
+
+    var body: some View {
+        Form {
+            if form.imageData != nil || form.imageUrl != nil || existing?.hasImage == true {
+                Section {
+                    image
+                        .frame(height: 180)
+                        .clipped()
+                        .listRowInsets(EdgeInsets())
+                }
+            }
+            Section {
+                TextField("activity.name_placeholder", text: $form.name)
+            }
+            Section {
+                Toggle("activity.scheduled", isOn: $form.isScheduled)
+                if form.isScheduled {
+                    DatePicker("activity.day", selection: $form.date, in: dateRange, displayedComponents: .date)
+                    DatePicker("activity.start", selection: $form.startTime, displayedComponents: .hourAndMinute)
+                }
+                Picker("activity.duration", selection: $form.durationMinutes) {
+                    ForEach(Set(Self.durations + [form.durationMinutes]).sorted(), id: \.self) { minutes in
+                        Text(verbatim: TripClock.duration(TimeInterval(minutes * 60))).tag(minutes)
+                    }
+                }
+            } footer: {
+                if !form.isScheduled {
+                    Text("activity.idea_footer")
+                } else if form.durationFromSite {
+                    Text("activity.duration_from_site")
+                }
+            }
+            if !form.openingHours.isEmpty {
+                Section("activity.opening_hours") {
+                    OpeningHoursRows(hours: form.openingHours)
+                }
+            }
+            Section("stay.address") {
+                TextField("activity.address_placeholder", text: $form.address, axis: .vertical)
+                    .lineLimit(2...4)
+            }
+            Section("activity.notes") {
+                TextField("activity.notes_placeholder", text: $form.notes, axis: .vertical)
+                    .lineLimit(3...8)
+            }
+            if let errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.critical)
+            }
+        }
+        .navigationTitle(LocalizedStringKey(existing == nil ? "activity.add" : "activity.edit"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("action.cancel", action: onDone)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                if isSaving {
+                    ProgressView()
+                } else {
+                    Button("action.save") { Task { await save() } }
+                        .disabled(form.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var image: some View {
+        if let data = form.imageData, let picture = UIImage(data: data) {
+            Image(uiImage: picture).resizable().scaledToFill()
+        } else if let url = form.imageUrl.flatMap(URL.init(string:)) {
+            AsyncImage(url: url) { picture in
+                picture.resizable().scaledToFill()
+            } placeholder: {
+                Rectangle().fill(Palette.accentSoft)
+            }
+        } else if let existing {
+            ActivityImage(activity: existing)
+        }
+    }
+
+    private func save() async {
+        guard let client = store.client else { return }
+        isSaving = true
+        defer { isSaving = false }
+        var form = form
+        let address = form.address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lookUpAddress = !address.isEmpty && (address != initialAddress || form.latitude == nil)
+        if lookUpAddress || form.timeZone == nil,
+           let place = await StayGeocoder.place(address: lookUpAddress ? address : nil, latitude: form.latitude, longitude: form.longitude) {
+            if lookUpAddress {
+                form.latitude = place.latitude ?? form.latitude
+                form.longitude = place.longitude ?? form.longitude
+            }
+            form.city = form.city ?? place.city
+            form.countryCode = place.countryCode ?? form.countryCode
+            form.timeZone = place.timeZone ?? form.timeZone
+        }
+        let draft = ActivityDraft(
+            tripId: form.tripId,
+            name: form.name.trimmingCharacters(in: .whitespaces),
+            url: form.url,
+            address: address.nilIfEmpty,
+            city: form.city,
+            countryCode: form.countryCode,
+            latitude: form.latitude,
+            longitude: form.longitude,
+            timeZone: form.timeZone,
+            date: form.isScheduled ? StayDay.string(form.date) : nil,
+            startTime: form.isScheduled ? StayDay.timeString(form.startTime) : nil,
+            durationMinutes: form.durationMinutes,
+            openingHours: form.openingHours,
+            notes: form.notes.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+            imageUrl: form.imageData == nil ? form.imageUrl : nil,
+            imageBase64: form.imageData?.base64EncodedString()
+        )
+        do {
+            if let existing {
+                let saved = try await client.updateActivity(id: existing.id, draft)
+                if draft.imageUrl != nil || draft.imageBase64 != nil {
+                    ImageCache.shared.forget(saved.imageKey)
+                }
+            } else {
+                _ = try await client.addActivity(draft)
+            }
+            await store.refreshTrips()
+            onDone()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+struct OpeningHoursRows: View {
+    let hours: [OpeningHours]
+
+    var body: some View {
+        ForEach(hours, id: \.self) { entry in
+            LabeledContent(entry.dayLabel) {
+                Text(verbatim: "\(entry.opens)–\(entry.closes)").monospacedDigit()
+            }
+        }
+    }
+}
+
+struct ActivityDetailView: View {
+    let activityId: Int
+    @Environment(FlightStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var editing: EditingForm?
+    @State private var isConfirmingDelete = false
+
+    private var activity: Activity? { store.activities.first { $0.id == activityId } }
+    private var trip: Trip? { activity.flatMap { activity in store.trips.first { $0.id == activity.tripId } } }
+
+    var body: some View {
+        List {
+            if let activity {
+                if activity.hasImage {
+                    Section {
+                        ActivityImage(activity: activity)
+                            .frame(height: 220)
+                            .listRowInsets(EdgeInsets())
+                    }
+                }
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(activity.name).font(.title2.weight(.bold))
+                        if let city = activity.city {
+                            Text(city).foregroundStyle(Palette.inkSecondary)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                Section {
+                    if let day = activity.date {
+                        LabeledContent("activity.day") {
+                            Text(verbatim: StayDay.date(day)?.formatted(.dateTime.weekday(.wide).day().month(.wide)) ?? day)
+                        }
+                        if let start = activity.startTime {
+                            LabeledContent("activity.time") {
+                                Text(verbatim: "\(start)–\(endTime(activity) ?? "")").monospacedDigit()
+                            }
+                        }
+                    } else {
+                        Text("activity.unscheduled").foregroundStyle(Palette.inkSecondary)
+                        if let trip {
+                            Button("activity.schedule", systemImage: "calendar.badge.plus") {
+                                var form = ActivityForm(activity: activity, trip: trip)
+                                form.isScheduled = true
+                                editing = EditingForm(form: form)
+                            }
+                        }
+                    }
+                    LabeledContent("activity.duration") {
+                        Text(verbatim: TripClock.duration(TimeInterval(activity.durationMinutes * 60)))
+                    }
+                }
+                if !activity.openingHours.isEmpty {
+                    Section("activity.opening_hours") {
+                        OpeningHoursRows(hours: activity.openingHours)
+                    }
+                }
+                AddressSection(name: activity.name, address: activity.address, coordinate: activity.coordinate)
+                if let notes = activity.notes {
+                    Section("activity.notes") {
+                        Text(notes).textSelection(.enabled)
+                    }
+                }
+                if let url = activity.url.flatMap(URL.init(string:)) {
+                    Section {
+                        Link(destination: url) {
+                            Label("activity.open_link", systemImage: "arrow.up.right.square")
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(activity?.name ?? "")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let activity, let trip {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("action.edit") { editing = EditingForm(form: ActivityForm(activity: activity, trip: trip)) }
+                }
+                ToolbarItem(placement: .secondaryAction) {
+                    Button("action.delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
+                }
+            }
+        }
+        .confirmationDialog("activity.delete.confirm", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
+            Button("action.delete", role: .destructive) {
+                guard let activity else { return }
+                Task {
+                    await store.delete(activity)
+                    dismiss()
+                }
+            }
+        }
+        .sheet(item: $editing) { item in
+            if let trip {
+                NavigationStack {
+                    ActivityEditorView(form: item.form, trip: trip, existing: activity) { editing = nil }
+                }
+            }
+        }
+    }
+
+    private func endTime(_ activity: Activity) -> String? {
+        guard let start = StayDay.time(activity.startTime) else { return nil }
+        return StayDay.timeString(start.addingTimeInterval(TimeInterval(activity.durationMinutes * 60)))
+    }
+}
+
+private struct EditingForm: Identifiable {
+    let id = UUID()
+    let form: ActivityForm
+}
+
+private struct ActivityRow: View {
+    let activity: Activity
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ActivityImage(activity: activity)
+                .frame(width: 56, height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(activity.name).font(.headline).lineLimit(2)
+                Text(verbatim: [activity.city, TripClock.duration(TimeInterval(activity.durationMinutes * 60))].compactMap { $0 }.joined(separator: " · "))
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.inkSecondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+struct IdeasView: View {
+    let tripId: Int
+    @Environment(FlightStore.self) private var store
+    @State private var isAdding = false
+
+    private var trip: Trip? { store.trips.first { $0.id == tripId } }
+
+    var body: some View {
+        Group {
+            if let trip {
+                let ideas = store.contents(of: trip).ideas
+                if ideas.isEmpty {
+                    ContentUnavailableView("ideas.empty.title", systemImage: "lightbulb", description: Text("ideas.empty.description"))
+                } else {
+                    List {
+                        Section {
+                            ForEach(ideas) { idea in
+                                NavigationLink(value: ActivityRoute(id: idea.id)) { ActivityRow(activity: idea) }
+                                    .swipeActions {
+                                        Button("action.delete", systemImage: "trash", role: .destructive) {
+                                            Task { await store.delete(idea) }
+                                        }
+                                    }
+                            }
+                        } footer: {
+                            Text("ideas.footer")
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("trip.ideas")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("activity.add", systemImage: "plus") { isAdding = true }
+            }
+        }
+        .sheet(isPresented: $isAdding) {
+            if let trip {
+                NavigationStack { AddActivityView(trip: trip, day: nil, time: nil, scheduled: false) { isAdding = false } }
+            }
+        }
+    }
+}
+
+struct GapIdeasView: View {
+    let contents: TripContents
+    let target: GapTarget
+    let onDone: () -> Void
+    @State private var isAddingLink = false
+    @State private var scheduling: Activity?
+
+    var body: some View {
+        List {
+            Section {
+                Button("activity.add_from_link", systemImage: "link") { isAddingLink = true }
+            }
+            if !contents.ideas.isEmpty {
+                Section("trip.ideas") {
+                    ForEach(contents.ideas) { idea in
+                        Button { scheduling = idea } label: { ActivityRow(activity: idea) }
+                            .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .navigationTitle(Text("gap.title \(StayDay.date(target.day)?.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) ?? target.day) \(target.time)"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("action.cancel", action: onDone)
+            }
+        }
+        .navigationDestination(isPresented: $isAddingLink) {
+            AddActivityView(trip: contents.trip, day: target.day, time: target.time, scheduled: true, onDone: onDone)
+        }
+        .navigationDestination(item: $scheduling) { idea in
+            ActivityEditorView(form: scheduled(idea), trip: contents.trip, existing: idea, onDone: onDone)
+        }
+    }
+
+    private func scheduled(_ idea: Activity) -> ActivityForm {
+        var form = ActivityForm(activity: idea, trip: contents.trip)
+        form.isScheduled = true
+        form.date = StayDay.date(target.day) ?? form.date
+        form.startTime = StayDay.time(target.time) ?? form.startTime
+        return form
+    }
+}

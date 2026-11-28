@@ -30,6 +30,8 @@ struct Stay: Decodable, Identifiable, Hashable {
 
     var isPast: Bool { checkOut < StayDay.string(.now) }
 
+    var imageKey: String { "stay_\(id)" }
+
     var coordinate: CLLocationCoordinate2D? {
         guard let latitude, let longitude else { return nil }
         return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
@@ -145,6 +147,7 @@ nonisolated struct StayPlace: Sendable {
     var longitude: Double?
     var city: String?
     var countryCode: String?
+    var timeZone: String?
 }
 
 nonisolated enum StayGeocoder {
@@ -154,7 +157,7 @@ nonisolated enum StayGeocoder {
             let handler: @Sendable ([CLPlacemark]?, (any Error)?) -> Void = { placemarks, _ in
                 let placemark = placemarks?.first
                 continuation.resume(returning: placemark.map {
-                    StayPlace(latitude: $0.location?.coordinate.latitude, longitude: $0.location?.coordinate.longitude, city: $0.locality, countryCode: $0.isoCountryCode)
+                    StayPlace(latitude: $0.location?.coordinate.latitude, longitude: $0.location?.coordinate.longitude, city: $0.locality, countryCode: $0.isoCountryCode, timeZone: $0.timeZone?.identifier)
                 })
             }
             if let address, !address.isEmpty {
@@ -169,35 +172,36 @@ nonisolated enum StayGeocoder {
 }
 
 @MainActor
-final class StayImageCache {
-    static let shared = StayImageCache()
-    private var images: [Int: UIImage] = [:]
+final class ImageCache {
+    static let shared = ImageCache()
+    private var images: [String: UIImage] = [:]
 
-    private func fileName(_ id: Int) -> String { "stay_\(id).jpg" }
-
-    func cached(_ id: Int) -> UIImage? {
-        if let image = images[id] { return image }
-        guard let data = OfflineCache.read(fileName(id)), let image = UIImage(data: data) else { return nil }
-        images[id] = image
+    func cached(_ key: String) -> UIImage? {
+        if let image = images[key] { return image }
+        guard let data = OfflineCache.read("\(key).jpg"), let image = UIImage(data: data) else { return nil }
+        images[key] = image
         return image
     }
 
-    func load(_ stay: Stay, client: APIClient) async -> UIImage? {
-        if let image = cached(stay.id) { return image }
-        guard stay.hasImage, let data = try? await client.stayImage(id: stay.id), let image = UIImage(data: data) else { return nil }
-        images[stay.id] = image
-        OfflineCache.write(data, fileName(stay.id))
+    func load(_ key: String, fetch: () async throws -> Data) async -> UIImage? {
+        if let image = cached(key) { return image }
+        guard let data = try? await fetch(), let image = UIImage(data: data) else { return nil }
+        images[key] = image
+        OfflineCache.write(data, "\(key).jpg")
         return image
     }
 
-    func forget(_ id: Int) {
-        images[id] = nil
-        OfflineCache.remove(fileName(id))
+    func forget(_ key: String) {
+        images[key] = nil
+        OfflineCache.remove("\(key).jpg")
     }
 }
 
-struct StayImage: View {
-    let stay: Stay
+struct CachedImage: View {
+    let key: String
+    let isAvailable: Bool
+    var symbol = "photo"
+    let fetch: (APIClient) async throws -> Data
     @Environment(FlightStore.self) private var store
     @State private var image: UIImage?
 
@@ -205,17 +209,25 @@ struct StayImage: View {
         Rectangle()
             .fill(Palette.accentSoft)
             .overlay {
-                if let image = image ?? StayImageCache.shared.cached(stay.id) {
+                if let image = image ?? ImageCache.shared.cached(key) {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else {
-                    Image(systemName: "bed.double.fill").foregroundStyle(Palette.inkSecondary)
+                    Image(systemName: symbol).foregroundStyle(Palette.inkSecondary)
                 }
             }
             .clipped()
-            .task(id: stay.id) {
-                guard let client = store.client else { return }
-                image = await StayImageCache.shared.load(stay, client: client)
+            .task(id: key) {
+                guard isAvailable, let client = store.client else { return }
+                image = await ImageCache.shared.load(key) { try await fetch(client) }
             }
+    }
+}
+
+struct StayImage: View {
+    let stay: Stay
+
+    var body: some View {
+        CachedImage(key: stay.imageKey, isAvailable: stay.hasImage, symbol: "bed.double.fill") { try await $0.stayImage(id: stay.id) }
     }
 }
 

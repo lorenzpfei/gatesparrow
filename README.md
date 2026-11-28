@@ -106,6 +106,10 @@ All routes except `/health` and `/internal/tick` need `Authorization: Bearer $AP
 | `POST /stays/preview {url}` | Name, image, city, coordinates and, where the link carries them, check-in and check-out for an Airbnb or Booking.com link |
 | `GET /stays`, `POST /stays`, `PATCH /stays/:id`, `DELETE /stays/:id` | Stays (hotels, apartments) shown between flights; `POST` and `PATCH` take `imageUrl` or `imageBase64` |
 | `GET /stays/:id/image` | The stored image of a stay |
+| `GET /trips`, `POST /trips`, `PATCH /trips/:id`, `DELETE /trips/:id` | Trips; `GET` first creates or updates automatic trips from flights and stays, `PATCH` turns a trip into a manual one, `DELETE` hides it so it is not created again |
+| `POST /activities/preview {url}` | Name, image, address, coordinates, opening hours and, for events, date, start time and duration from a page's schema.org data or Open Graph tags |
+| `GET /activities`, `POST /activities`, `PATCH /activities/:id`, `DELETE /activities/:id` | Activities of a trip; one without a date is an idea |
+| `GET /activities/:id/image` | The stored image of an activity |
 | `POST /devices/push-to-start-token {token}` | |
 | `POST /devices/device-token {token}` | Regular APNs token for alerts when no Live Activity runs |
 | `POST /flights/:id/live-activity {activityId, pushToken}` | |
@@ -135,6 +139,12 @@ Stays are added by sharing a link from the Airbnb or Booking.com app to the Gate
 - Booking.com: the hotel page sits behind a JavaScript bot check, and requests from data centers often get no redirect for the short share link. The app therefore opens the link in an invisible web view on the device, takes `checkin` and `checkout` from the redirect, reloads the bare hotel page (with Booking's app parameters it shows an "open in the app" page) and reads name, image and address from its schema.org data.
 
 Check-in and check-out times come from the same pages: Booking.com embeds them in the page data, Airbnb loads its house rules only after scrolling, so the web view scrolls the page and reads "Check-in ab 12:00" or "Check-in after 12:00" from the text. Missing dates and the address are entered in the app, which geocodes the address on the device for the map and the country. Directions and check-in info (door codes, key boxes) are separate free-text fields. The Airbnb and Booking.com icons in the list are downloaded by the app from the sites' own icon URLs and cached; none are committed. Images are stored in the database.
+
+### Trips
+
+The "Trip" tab opens the trip that is running, or the next one, as a timeline scrolled to the current time; the back button leads to all trips. A trip is a date range: every flight and stay inside it belongs to it. The backend groups flights and stays that are at most one free day apart into automatic trips, named after the stay's city or the first flight's destination; a single flight on its own is not a trip. Automatic trips follow their flights and stays until they are edited, and a deleted trip is not recreated.
+
+Activities are added from a link (museum, restaurant, event) or by hand. The page's schema.org data supplies opening hours and, where present, a duration (`duration`, `timeRequired`, or an event's start and end); otherwise the duration defaults to one hour. An activity without a date is an idea, listed on the trip's ideas page and offered by the plus in a gap of the timeline. Times are local to the activity's place: the device geocodes the address and stores the time zone, falling back to the time zone of the trip's first arrival airport. Gaps of 30 minutes or more show how long they are; overlapping entries show a warning.
 
 ## Known limits
 

@@ -140,6 +140,46 @@ struct APIClient {
         try await send("GET", "stays/\(id)/image").0
     }
 
+    func trips() async throws -> [Trip] {
+        try await get("trips")
+    }
+
+    func addTrip(_ draft: TripDraft) async throws -> Trip {
+        try Self.decoder.decode(Trip.self, from: await send("POST", "trips", body: draft).0)
+    }
+
+    func updateTrip(id: Int, _ draft: TripDraft) async throws -> Trip {
+        try Self.decoder.decode(Trip.self, from: await send("PATCH", "trips/\(id)", body: draft).0)
+    }
+
+    func deleteTrip(id: Int) async throws {
+        _ = try await send("DELETE", "trips/\(id)")
+    }
+
+    func activities() async throws -> [Activity] {
+        try await get("activities")
+    }
+
+    func previewActivity(url: String) async throws -> ActivityPreview {
+        try Self.decoder.decode(ActivityPreview.self, from: await send("POST", "activities/preview", body: ["url": url]).0)
+    }
+
+    func addActivity(_ draft: ActivityDraft) async throws -> Activity {
+        try Self.decoder.decode(Activity.self, from: await send("POST", "activities", body: draft).0)
+    }
+
+    func updateActivity(id: Int, _ draft: ActivityDraft) async throws -> Activity {
+        try Self.decoder.decode(Activity.self, from: await send("PATCH", "activities/\(id)", body: draft).0)
+    }
+
+    func deleteActivity(id: Int) async throws {
+        _ = try await send("DELETE", "activities/\(id)")
+    }
+
+    func activityImage(id: Int) async throws -> Data {
+        try await send("GET", "activities/\(id)/image").0
+    }
+
     func deleteFlight(id: Int) async throws {
         _ = try await send("DELETE", "flights/\(id)")
     }

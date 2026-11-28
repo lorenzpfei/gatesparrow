@@ -49,6 +49,7 @@ private struct RootView: View {
     var body: some View {
         @Bindable var store = store
         TabView {
+            Tab("trip.tab", systemImage: "suitcase") { TripTab() }
             Tab("list.title", systemImage: "airplane") { FlightListView() }
             Tab("past.tab", systemImage: "clock.arrow.circlepath") { PastFlightsView() }
         }
