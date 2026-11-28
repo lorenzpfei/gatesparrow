@@ -137,7 +137,17 @@ export async function previewActivity(link: string): Promise<ActivityPreview> {
   return { url: meta(html, "og:url") ?? last, ...parseActivityPage(html) };
 }
 
-type TripRow = { id: number; name: string | null; start_date: Date; end_date: Date; auto: boolean; excluded_flight_ids: number[]; excluded_stay_ids: number[] };
+type TripRow = {
+  id: number;
+  name: string | null;
+  start_date: Date;
+  end_date: Date;
+  auto: boolean;
+  excluded_flight_ids: number[];
+  excluded_stay_ids: number[];
+  emoji: string | null;
+  has_image: boolean;
+};
 
 type ActivityRow = {
   id: number;
@@ -168,6 +178,8 @@ const presentTrip = (row: TripRow) => ({
   auto: row.auto,
   excludedFlightIds: row.excluded_flight_ids,
   excludedStayIds: row.excluded_stay_ids,
+  emoji: row.emoji,
+  hasImage: row.has_image,
 });
 
 const presentActivity = (row: ActivityRow) => ({
@@ -223,7 +235,16 @@ async function syncTrips(sql: Sql): Promise<void> {
   });
 }
 
-type TripBody = { name: string; startDate: string; endDate: string; excludedFlightIds?: number[]; excludedStayIds?: number[] };
+type TripBody = {
+  name: string;
+  startDate: string;
+  endDate: string;
+  excludedFlightIds?: number[];
+  excludedStayIds?: number[];
+  emoji?: string | null;
+  imageBase64?: string | null;
+  removeImage?: boolean;
+};
 
 type ActivityBody = {
   tripId: number;
@@ -257,6 +278,9 @@ const tripBody = {
     endDate: { type: "string", format: "date" },
     excludedFlightIds: { type: "array", maxItems: 500, items: { type: "integer" } },
     excludedStayIds: { type: "array", maxItems: 500, items: { type: "integer" } },
+    emoji: { type: ["string", "null"], maxLength: 32 },
+    imageBase64: { type: ["string", "null"], maxLength: 4_000_000 },
+    removeImage: { type: "boolean" },
   },
 } as const;
 const activityBody = {
@@ -295,7 +319,7 @@ const activityBody = {
 } as const;
 
 export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
-  const tripColumns = sql`id, name, start_date, end_date, auto, excluded_flight_ids, excluded_stay_ids`;
+  const tripColumns = sql`id, name, start_date, end_date, auto, excluded_flight_ids, excluded_stay_ids, emoji, image is not null as has_image`;
 
   app.get("/trips", async () => {
     await syncTrips(sql);
@@ -303,22 +327,29 @@ export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
     return rows.map(presentTrip);
   });
 
-  app.post<{ Body: TripBody }>("/trips", { schema: { body: tripBody } }, async (request, reply) => {
+  const cover = (b: TripBody) => (b.imageBase64 ? Buffer.from(b.imageBase64, "base64") : null);
+
+  app.post<{ Body: TripBody }>("/trips", { bodyLimit: 6_000_000, schema: { body: tripBody } }, async (request, reply) => {
     const b = request.body;
     if (b.endDate < b.startDate) return reply.code(422).send({ error: "end_before_start" });
+    const image = cover(b);
     const [row] = await sql<TripRow[]>`
-      insert into trips (name, start_date, end_date, auto, excluded_flight_ids, excluded_stay_ids)
-      values (${b.name.trim()}, ${b.startDate}, ${b.endDate}, false, ${b.excludedFlightIds ?? []}, ${b.excludedStayIds ?? []})
+      insert into trips (name, start_date, end_date, auto, excluded_flight_ids, excluded_stay_ids, emoji, image, image_type)
+      values (${b.name.trim()}, ${b.startDate}, ${b.endDate}, false, ${b.excludedFlightIds ?? []}, ${b.excludedStayIds ?? []},
+              ${b.emoji?.trim() || null}, ${image}, ${image ? "image/jpeg" : null})
       returning ${tripColumns}`;
     return reply.code(201).send(presentTrip(row!));
   });
 
-  app.patch<{ Params: { id: number }; Body: TripBody }>("/trips/:id", { schema: { params: idParam, body: tripBody } }, async (request, reply) => {
+  app.patch<{ Params: { id: number }; Body: TripBody }>("/trips/:id", { bodyLimit: 6_000_000, schema: { params: idParam, body: tripBody } }, async (request, reply) => {
     const b = request.body;
     if (b.endDate < b.startDate) return reply.code(422).send({ error: "end_before_start" });
+    const image = cover(b);
+    const keep = !image && !b.removeImage;
     const [row] = await sql<TripRow[]>`
       update trips set name = ${b.name.trim()}, start_date = ${b.startDate}, end_date = ${b.endDate}, auto = false,
-        excluded_flight_ids = ${b.excludedFlightIds ?? []}, excluded_stay_ids = ${b.excludedStayIds ?? []}
+        excluded_flight_ids = ${b.excludedFlightIds ?? []}, excluded_stay_ids = ${b.excludedStayIds ?? []}, emoji = ${b.emoji?.trim() || null},
+        image = case when ${keep} then image else ${image} end, image_type = case when ${keep} then image_type else ${image ? "image/jpeg" : null} end
       where id = ${request.params.id} and deleted_at is null
       returning ${tripColumns}`;
     if (!row) return reply.code(404).send({ error: "not_found" });
@@ -329,6 +360,12 @@ export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
     await sql`delete from activities where trip_id = ${request.params.id}`;
     await sql`update trips set deleted_at = now() where id = ${request.params.id}`;
     return reply.code(204).send();
+  });
+
+  app.get<{ Params: { id: number } }>("/trips/:id/image", { schema: { params: idParam } }, async (request, reply) => {
+    const [row] = await sql<{ image: Buffer | null; image_type: string | null }[]>`select image, image_type from trips where id = ${request.params.id}`;
+    if (!row?.image) return reply.code(404).send({ error: "not_found" });
+    return reply.header("content-type", row.image_type ?? "image/jpeg").header("cache-control", "private, max-age=86400").send(row.image);
   });
 
   const image = async (body: ActivityBody) => {

@@ -222,4 +222,12 @@ alter table trips add column excluded_flight_ids integer[] not null default '{}'
 alter table trips add column excluded_stay_ids integer[] not null default '{}';
 `,
   },
+  {
+    name: "015_trip_cover",
+    sql: `
+alter table trips add column emoji text;
+alter table trips add column image bytea;
+alter table trips add column image_type text;
+`,
+  },
 ];
