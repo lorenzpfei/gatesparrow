@@ -10,6 +10,7 @@ final class FlightStore {
     private(set) var stays: [Stay] = []
     private(set) var trips: [Trip] = []
     private(set) var activities: [TripActivity] = []
+    private(set) var access: AccessInfo?
     var pendingStayLink: PendingStayLink?
     private(set) var hasLoaded = false
     private(set) var hasLoadedPast = false
@@ -32,6 +33,7 @@ final class FlightStore {
         stays = APIClient.cached("stays") ?? []
         trips = APIClient.cached("trips") ?? []
         activities = APIClient.cached("activities") ?? []
+        access = APIClient.cached("me")
         hasLoaded = cachedFlights != nil
         hasLoadedPast = cachedPast != nil
     }
@@ -45,6 +47,7 @@ final class FlightStore {
             stays = []
             trips = []
             activities = []
+            access = nil
             hasLoaded = false
             hasLoadedPast = false
         }
@@ -62,11 +65,13 @@ final class FlightStore {
             async let loadedPast = client.pastFlights()
             async let loadedTrips = client.trips()
             async let loadedActivities = client.activities()
+            async let loadedAccess = client.me()
             flights = try await client.flights()
             stays = try await loadedStays
             pastFlights = try await loadedPast
             trips = try await loadedTrips
             activities = try await loadedActivities
+            access = try await loadedAccess
             hasLoadedPast = true
             succeeded()
             cacheDetails(client: client)
@@ -134,6 +139,12 @@ final class FlightStore {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    var isGuest: Bool { access?.role == "guest" }
+
+    func join(_ link: JoinLink) {
+        updateSettings(BackendSettings(baseURL: link.server, token: link.token))
     }
 
     var currentTrip: Trip? {
@@ -290,7 +301,12 @@ final class FlightStore {
 
     private func syncTokens() async {
         guard let client else { return }
+        if access == nil { access = try? await client.me() }
         do {
+            if isGuest {
+                if let deviceToken { try await client.registerDeviceToken(deviceToken) }
+                return
+            }
             if let pushToStartToken { try await client.registerPushToStartToken(pushToStartToken) }
             if let deviceToken { try await client.registerDeviceToken(deviceToken) }
             for (activityId, entry) in activityTokens {

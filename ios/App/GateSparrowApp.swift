@@ -19,6 +19,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         store.didRegister(deviceToken: deviceToken)
     }
 
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        Task {
+            await store.refresh()
+            completionHandler(.newData)
+        }
+    }
+
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .sound]
     }
@@ -45,6 +52,7 @@ struct GateSparrowApp: App {
 
 private struct RootView: View {
     @Environment(FlightStore.self) private var store
+    @State private var pendingJoin: JoinLink?
 
     var body: some View {
         @Bindable var store = store
@@ -52,6 +60,20 @@ private struct RootView: View {
             Tab("trip.tab", systemImage: "suitcase") { TripTab() }
             Tab("list.title", systemImage: "ticket") { FlightListView() }
             Tab("past.tab", systemImage: "clock.arrow.circlepath") { PastFlightsView() }
+        }
+        .onOpenURL { url in
+            guard let link = JoinLink(url) else { return }
+            if store.settings == nil || store.settings?.token == link.token {
+                store.join(link)
+            } else {
+                pendingJoin = link
+            }
+        }
+        .alert("join.replace.title", isPresented: Binding(get: { pendingJoin != nil }, set: { if !$0 { pendingJoin = nil } }), presenting: pendingJoin) { link in
+            Button("join.replace.confirm") { store.join(link) }
+            Button("action.cancel", role: .cancel) {}
+        } message: { _ in
+            Text("join.replace.message")
         }
         .sheet(item: $store.pendingStayLink) { pending in
             NavigationStack {

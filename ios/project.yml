@@ -33,6 +33,9 @@ targets:
           UIImageName: LaunchLogo
         UIBackgroundModes: [remote-notification]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.pfeitec.gatesparrow
+            CFBundleURLSchemes: [gatesparrow]
     entitlements:
       path: App/GateSparrow.entitlements
       properties:

@@ -23,6 +23,34 @@ struct Trip: Decodable, Identifiable, Hashable {
     }
 }
 
+struct AccessInfo: Decodable {
+    var role: String
+    var tripId: Int?
+}
+
+struct TripShare: Decodable, Identifiable {
+    var id: Int
+    var label: String?
+    var createdAt: Date
+    var lastSeenAt: Date?
+    var url: String?
+}
+
+struct JoinLink: Equatable {
+    let server: String
+    let token: String
+
+    init?(_ url: URL) {
+        guard url.scheme == "gatesparrow", url.host() == "join",
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              let server = items.first(where: { $0.name == "server" })?.value, server.hasPrefix("https://"),
+              let token = items.first(where: { $0.name == "token" })?.value, !token.isEmpty
+        else { return nil }
+        self.server = server
+        self.token = token
+    }
+}
+
 struct TripDraft: Encodable {
     var name: String
     var startDate: String

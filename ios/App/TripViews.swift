@@ -33,9 +33,11 @@ struct AllTripsView: View {
         content
             .navigationTitle("trips.title")
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("trip.new", systemImage: "plus") { isCreating = true }
-                        .disabled(store.client == nil)
+                if !store.isGuest {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("trip.new", systemImage: "plus") { isCreating = true }
+                            .disabled(store.client == nil)
+                    }
                 }
             }
             .refreshable { await store.refresh() }
@@ -67,8 +69,10 @@ struct AllTripsView: View {
                 ForEach(trips) { trip in
                     NavigationLink(value: TripRoute(id: trip.id)) { TripRow(contents: store.contents(of: trip)) }
                         .swipeActions {
-                            Button("action.delete", systemImage: "trash", role: .destructive) {
-                                Task { await store.delete(trip) }
+                            if !store.isGuest {
+                                Button("action.delete", systemImage: "trash", role: .destructive) {
+                                    Task { await store.delete(trip) }
+                                }
                             }
                         }
                 }
@@ -195,12 +199,14 @@ struct TripEditorView: View {
             }
             Section {
                 DatePicker("trip.start", selection: $start, displayedComponents: .date)
+                    .disabled(store.isGuest)
                 DatePicker("trip.end", selection: $end, in: start..., displayedComponents: .date)
+                    .disabled(store.isGuest)
             } footer: {
                 Text("trip.range_footer")
             }
             let contents = preview
-            if !contents.flights.isEmpty || !contents.stays.isEmpty {
+            if !store.isGuest, !contents.flights.isEmpty || !contents.stays.isEmpty {
                 Section {
                     ForEach(contents.flights) { flight in
                         toggleRow(
@@ -220,7 +226,7 @@ struct TripEditorView: View {
                     Text("trip.contains_footer")
                 }
             }
-            if existing != nil {
+            if existing != nil, !store.isGuest {
                 Section {
                     Button("trip.delete", role: .destructive) { isConfirmingDelete = true }
                 }
@@ -307,8 +313,8 @@ struct TripEditorView: View {
             name: name.trimmingCharacters(in: .whitespaces),
             startDate: StayDay.string(start),
             endDate: StayDay.string(end),
-            excludedFlightIds: contents.flights.map(\.id).filter(excludedFlights.contains),
-            excludedStayIds: contents.stays.map(\.id).filter(excludedStays.contains),
+            excludedFlightIds: store.isGuest ? existing?.excludedFlightIds ?? [] : contents.flights.map(\.id).filter(excludedFlights.contains),
+            excludedStayIds: store.isGuest ? existing?.excludedStayIds ?? [] : contents.stays.map(\.id).filter(excludedStays.contains),
             emoji: emoji.trimmingCharacters(in: .whitespaces).nilIfEmpty,
             imageBase64: pickedImage?.base64EncodedString(),
             removeImage: removeImage
@@ -335,6 +341,7 @@ struct TripTimelineView: View {
     @State private var isEditing = false
     @State private var isCreating = false
     @State private var isAdding = false
+    @State private var isSharing = false
     @State private var gap: GapTarget?
     @State private var didScroll = false
 
@@ -390,7 +397,10 @@ struct TripTimelineView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarTitleMenu {
             Button("trip.edit", systemImage: "pencil") { isEditing = true }
-            Button("trip.new", systemImage: "plus") { isCreating = true }
+            if !store.isGuest {
+                Button("invite.title", systemImage: "person.badge.plus") { isSharing = true }
+                Button("trip.new", systemImage: "plus") { isCreating = true }
+            }
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -406,6 +416,9 @@ struct TripTimelineView: View {
         }
         .sheet(isPresented: $isCreating) {
             NavigationStack { TripEditorView(existing: nil) { isCreating = false } }
+        }
+        .sheet(isPresented: $isSharing) {
+            NavigationStack { TripShareView(trip: contents.trip) { isSharing = false } }
         }
         .sheet(isPresented: $isAdding) {
             NavigationStack { AddActivityView(trip: contents.trip, day: nil, time: nil, scheduled: true) { isAdding = false } }
@@ -727,5 +740,118 @@ extension View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+struct TripShareView: View {
+    let trip: Trip
+    let onDone: () -> Void
+    @Environment(FlightStore.self) private var store
+    @State private var shares: [TripShare] = []
+    @State private var label = ""
+    @State private var created: TripShare?
+    @State private var isCreating = false
+    @State private var copiedAt: Date?
+    @State private var errorMessage: String?
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("invite.label_placeholder", text: $label)
+                Button("invite.create", systemImage: "link.badge.plus") { Task { await create() } }
+                    .disabled(isCreating)
+            } footer: {
+                Text("invite.create_footer")
+            }
+            if let url = created?.url.flatMap(URL.init(string:)) {
+                Section("invite.new_link") {
+                    ShareLink(item: url, message: Text("invite.message \(trip.displayName)")) {
+                        Label("invite.send", systemImage: "square.and.arrow.up")
+                    }
+                    Button {
+                        UIPasteboard.general.url = url
+                        copiedAt = .now
+                    } label: {
+                        Label(LocalizedStringKey(copiedAt == nil ? "invite.copy" : "stay.copied"), systemImage: copiedAt == nil ? "doc.on.doc" : "checkmark")
+                    }
+                    .task(id: copiedAt) {
+                        guard copiedAt != nil else { return }
+                        try? await Task.sleep(for: .seconds(2))
+                        copiedAt = nil
+                    }
+                }
+            }
+            if !shares.isEmpty {
+                Section {
+                    ForEach(shares) { share in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(share.label ?? String(localized: "invite.unnamed"))
+                            Group {
+                                if let seen = share.lastSeenAt {
+                                    Text("invite.last_seen \(seen.formatted(.relative(presentation: .named)))")
+                                } else {
+                                    Text("invite.not_opened")
+                                }
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(Palette.inkSecondary)
+                        }
+                        .swipeActions {
+                            Button("invite.revoke", systemImage: "xmark.circle", role: .destructive) {
+                                Task { await revoke(share) }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("invite.active")
+                } footer: {
+                    Text("invite.revoke_footer")
+                }
+            }
+            if let errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.critical)
+            }
+        }
+        .navigationTitle("invite.title")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("action.done", action: onDone)
+            }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        guard let client = store.client else { return }
+        do {
+            shares = try await client.shares(tripId: trip.id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func create() async {
+        guard let client = store.client else { return }
+        isCreating = true
+        defer { isCreating = false }
+        do {
+            created = try await client.createShare(tripId: trip.id, label: label.trimmingCharacters(in: .whitespaces).nilIfEmpty)
+            label = ""
+            await load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func revoke(_ share: TripShare) async {
+        guard let client = store.client else { return }
+        do {
+            try await client.revokeShare(id: share.id)
+            shares.removeAll { $0.id == share.id }
+            if created?.id == share.id { created = nil }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }

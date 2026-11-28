@@ -156,6 +156,23 @@ struct APIClient {
         _ = try await send("DELETE", "trips/\(id)")
     }
 
+    func me() async throws -> AccessInfo {
+        try await get("me")
+    }
+
+    func shares(tripId: Int) async throws -> [TripShare] {
+        try Self.decoder.decode([TripShare].self, from: await send("GET", "trips/\(tripId)/shares").0)
+    }
+
+    func createShare(tripId: Int, label: String?) async throws -> TripShare {
+        struct Body: Encodable { var label: String? }
+        return try Self.decoder.decode(TripShare.self, from: await send("POST", "trips/\(tripId)/shares", body: Body(label: label)).0)
+    }
+
+    func revokeShare(id: Int) async throws {
+        _ = try await send("DELETE", "shares/\(id)")
+    }
+
     func tripImage(id: Int) async throws -> Data {
         try await send("GET", "trips/\(id)/image").0
     }

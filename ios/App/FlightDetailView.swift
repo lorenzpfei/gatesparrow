@@ -33,7 +33,9 @@ struct FlightDetailView: View {
                 seatsSection(flight)
                 departureSection(flight, p)
                 arrivalSection(flight, p)
-                liveActivitySection(flight)
+                if !store.isGuest {
+                    liveActivitySection(flight)
+                }
                 aircraftSection(flight)
                 eventsSection(flight)
             } else if let flight {
