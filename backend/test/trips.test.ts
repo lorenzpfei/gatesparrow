@@ -87,4 +87,19 @@ describe("activity pages", () => {
     const html = `<meta property="og:title" content="Homepage" /><meta property="og:site_name" content="Museu Calouste Gulbenkian" />`;
     expect(parseActivityPage(html).name).toBe("Museu Calouste Gulbenkian");
   });
+
+  it("does not mistake an article's publisher for the place the article is about", () => {
+    const graph = {
+      "@graph": [
+        { "@type": ["TouristInformationCenter", "Organization"], "@id": "#org", name: "Mundo Cuervo", address: { streetAddress: "C. Guillermo Gonzalez Camarena 800", addressLocality: "Santa Fe" } },
+        { "@type": "Article", name: "Jose Cuervo Express Train | Journey to the Soul of Tequila", publisher: { "@id": "#org" } },
+      ],
+    };
+    const html = `<meta property="og:title" content="Jose Cuervo Express Train | Journey to the Soul of Tequila" /><meta property="og:site_name" content="Mundo Cuervo" /><script type="application/ld+json">${JSON.stringify(graph)}</script>`;
+    expect(parseActivityPage(html)).toMatchObject({ name: "Jose Cuervo Express Train", address: null, city: null });
+  });
+
+  it("drops a generic greeting from a page title", () => {
+    expect(parseActivityPage(`<title>Welcome :: Ultramar</title>`).name).toBe("Ultramar");
+  });
 });

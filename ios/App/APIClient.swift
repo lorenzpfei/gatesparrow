@@ -181,8 +181,10 @@ struct APIClient {
         try await get("activities")
     }
 
-    func previewActivity(url: String) async throws -> ActivityPreview {
-        try Self.decoder.decode(ActivityPreview.self, from: await send("POST", "activities/preview", body: ["url": url]).0)
+    func previewActivity(url: String, html: String?) async throws -> ActivityPreview {
+        var body = ["url": url]
+        body["html"] = html
+        return try Self.decoder.decode(ActivityPreview.self, from: await send("POST", "activities/preview", body: body).0)
     }
 
     func addActivity(_ draft: ActivityDraft) async throws -> TripActivity {

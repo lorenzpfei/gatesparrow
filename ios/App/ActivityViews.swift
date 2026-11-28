@@ -1,3 +1,4 @@
+import CoreLocation
 import SwiftUI
 
 struct ActivityImage: View {
@@ -68,6 +69,17 @@ struct ActivityForm {
             isScheduled = true
         }
         if let time = StayDay.time(preview.startTime) { startTime = time }
+    }
+
+    mutating func locate(near center: CLLocationCoordinate2D?) async {
+        let query = address.isEmpty ? ([name] + [city].compactMap { $0 }).filter { !$0.isEmpty }.joined(separator: ", ") : address
+        guard !query.isEmpty, let match = await PlaceSearch.first(query, near: center) else { return }
+        latitude = match.latitude
+        longitude = match.longitude
+        if address.isEmpty { address = match.address ?? "" }
+        city = city ?? match.city
+        countryCode = match.countryCode ?? countryCode
+        timeZone = match.timeZone ?? timeZone
     }
 
     private static func defaultDay(_ trip: Trip) -> Date {
@@ -160,12 +172,22 @@ struct AddActivityView: View {
         phase = .loading
         var form = emptyForm
         form.url = url.absoluteString
-        if let preview = try? await client.previewActivity(url: url.absoluteString) {
+        let page = await ActivityPage.load(url)
+        let pageURL = page?.url ?? url
+        if let preview = try? await client.previewActivity(url: pageURL.absoluteString, html: page?.html) {
             form.apply(preview)
         }
-        if form.name.isEmpty { form.name = url.host()?.replacing(#/^www\./#, with: "") ?? "" }
-        if let image = form.imageUrl.flatMap(URL.init(string:)) {
+        if let image = form.imageUrl.flatMap({ URL(string: $0, relativeTo: pageURL)?.absoluteURL }) {
             form.imageData = await StayPhoto.download(image)
+        }
+        if form.name.isEmpty || form.imageData == nil {
+            let metadata = await LinkMetadata.load(pageURL)
+            if form.name.isEmpty { form.name = metadata.title ?? "" }
+            if form.imageData == nil { form.imageData = metadata.image }
+        }
+        if form.name.isEmpty { form.name = url.host()?.replacing(#/^www\./#, with: "") ?? "" }
+        if form.latitude == nil {
+            await form.locate(near: store.contents(of: trip).searchCenter(on: form.date))
         }
         phase = .edit(form)
     }
@@ -291,14 +313,15 @@ struct ActivityEditorView: View {
         isSaving = true
         defer { isSaving = false }
         var form = form
-        let address = form.address.trimmingCharacters(in: .whitespacesAndNewlines)
-        let lookUpAddress = !address.isEmpty && (address != initialAddress || form.latitude == nil)
-        if lookUpAddress || form.timeZone == nil,
-           let place = await StayGeocoder.place(address: lookUpAddress ? address : nil, latitude: form.latitude, longitude: form.longitude) {
-            if lookUpAddress {
-                form.latitude = place.latitude ?? form.latitude
-                form.longitude = place.longitude ?? form.longitude
-            }
+        form.address = form.address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if form.latitude == nil || (!form.address.isEmpty && form.address != initialAddress) {
+            await form.locate(near: store.contents(of: selectedTrip).searchCenter(on: form.date))
+        }
+        let address = form.address
+        if form.timeZone == nil || form.latitude == nil,
+           let place = await StayGeocoder.place(address: form.latitude == nil ? address.nilIfEmpty : nil, latitude: form.latitude, longitude: form.longitude) {
+            form.latitude = form.latitude ?? place.latitude
+            form.longitude = form.longitude ?? place.longitude
             form.city = form.city ?? place.city
             form.countryCode = place.countryCode ?? form.countryCode
             form.timeZone = place.timeZone ?? form.timeZone

@@ -86,6 +86,17 @@ const GENERIC_TITLE = /^(home|homepage|start|startseite|in[ií]cio|inicio|accuei
 const types = (item: JsonLd): string[] => [item["@type"]].flat().filter((type): type is string => typeof type === "string");
 const IGNORED = new Set(["WebSite", "WebPage", "BreadcrumbList", "ImageObject", "Person", "SearchAction", "ListItem", "Offer", "AggregateRating", "Review"]);
 
+const ARTICLES = new Set(["Article", "BlogPosting", "NewsArticle"]);
+
+const idOf = (value: unknown): string | null => (typeof value === "object" && value !== null ? text((value as JsonLd)["@id"]) : null);
+
+const publisherIds = (items: JsonLd[]): Set<string> =>
+  new Set(items.filter((item) => types(item).some((type) => ARTICLES.has(type))).flatMap((item) => [item.publisher].flat().map(idOf).filter((id): id is string => !!id)));
+
+const TITLE_SEPARATOR = /\s+(?:\||::|·)\s+/;
+
+const pageTitle = (title: string): string | null => title.split(TITLE_SEPARATOR).map((part) => part.trim()).find((part) => part && !GENERIC_TITLE.test(part)) ?? null;
+
 const imageOf = (value: unknown): string | null => {
   const first = Array.isArray(value) ? value[0] : value;
   return text(first) ?? (typeof first === "object" && first !== null ? text((first as JsonLd).url) : null);
@@ -102,7 +113,9 @@ const addressOf = (value: unknown): { address: string | null; city: string | nul
 };
 
 export function parseActivityPage(html: string): Omit<ActivityPreview, "url"> {
-  const candidates = jsonLdObjects(html).filter((item) => text(item.name) && !types(item).some((type) => IGNORED.has(type)));
+  const objects = jsonLdObjects(html);
+  const publishers = publisherIds(objects);
+  const candidates = objects.filter((item) => text(item.name) && !types(item).some((type) => IGNORED.has(type)) && !publishers.has(idOf(item) ?? ""));
   const place =
     candidates.find((item) => item.startDate || item.openingHoursSpecification || item.openingHours) ??
     candidates.find((item) => item.address || item.geo || item.location);
@@ -114,13 +127,15 @@ export function parseActivityPage(html: string): Omit<ActivityPreview, "url"> {
   const hasTime = (value: string | null) => !!value && /T\d{2}:\d{2}/.test(value);
   const eventMinutes = start && end && hasTime(start) && hasTime(end) ? Math.round((Date.parse(end) - Date.parse(start)) / 60_000) : null;
   const title = html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1];
+  const siteName = meta(html, "og:site_name");
+  const titles = [meta(html, "og:title"), meta(html, "twitter:title"), title ? decodeEntities(title).trim() : null].flatMap((value) => (value ? [pageTitle(value)] : []));
   return {
-    name: text(place?.name) ?? [meta(html, "og:title"), meta(html, "og:site_name"), title ? decodeEntities(title).trim() : null].find((name) => name && !GENERIC_TITLE.test(name)) ?? null,
+    name: text(place?.name) ?? [...titles, siteName].find((name) => name && !GENERIC_TITLE.test(name)) ?? null,
     address,
     city,
     latitude: number(geo.latitude),
     longitude: number(geo.longitude),
-    imageUrl: meta(html, "og:image") ?? imageOf(place?.image),
+    imageUrl: meta(html, "og:image") ?? meta(html, "twitter:image") ?? imageOf(place?.image),
     date: start && /^\d{4}-\d{2}-\d{2}/.test(start) ? start.slice(0, 10) : null,
     startTime: start && hasTime(start) ? clock(start.slice(11)) : null,
     durationMinutes: isoMinutes(place?.duration) ?? isoMinutes(place?.timeRequired) ?? (eventMinutes && eventMinutes > 0 && eventMinutes <= 1440 ? eventMinutes : null),
@@ -128,7 +143,8 @@ export function parseActivityPage(html: string): Omit<ActivityPreview, "url"> {
   };
 }
 
-export async function previewActivity(link: string): Promise<ActivityPreview> {
+export async function previewActivity(link: string, pageHtml?: string): Promise<ActivityPreview> {
+  if (pageHtml) return { url: meta(pageHtml, "og:url") ?? link, ...parseActivityPage(pageHtml) };
   const start = new URL(link);
   const { hops, html } = await fetchFollowing(start).catch(() => ({ hops: [start], html: null }));
   const last = hops.at(-1)!.toString();
@@ -377,10 +393,13 @@ export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
     return body.imageUrl?.startsWith("https://") ? downloadImage(body.imageUrl) : null;
   };
 
-  app.post<{ Body: { url: string } }>(
+  app.post<{ Body: { url: string; html?: string } }>(
     "/activities/preview",
-    { schema: { body: { type: "object", required: ["url"], properties: { url: { type: "string", pattern: "^https?://", maxLength: 2000 } } } } },
-    async (request) => previewActivity(request.body.url),
+    {
+      bodyLimit: 4_000_000,
+      schema: { body: { type: "object", required: ["url"], properties: { url: { type: "string", pattern: "^https?://", maxLength: 2000 }, html: { type: "string", maxLength: 3_500_000 } } } },
+    },
+    async (request) => previewActivity(request.body.url, request.body.html),
   );
 
   app.get("/activities", async (request) => {
