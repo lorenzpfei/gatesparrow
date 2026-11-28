@@ -484,7 +484,7 @@ private struct GapRow: View {
     }
 }
 
-private struct DottedLine: Shape {
+private nonisolated struct DottedLine: Shape {
     func path(in rect: CGRect) -> Path {
         Path { path in
             path.move(to: CGPoint(x: rect.midX, y: rect.minY))
