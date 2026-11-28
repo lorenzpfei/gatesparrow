@@ -142,16 +142,18 @@ final class FlightStore {
             ?? trips.filter { $0.startDate > today }.min { $0.startDate < $1.startDate }
     }
 
-    func contents(of trip: Trip) -> TripContents {
+    func contents(of trip: Trip, includingExcluded: Bool = false) -> TripContents {
         var seen = Set<Int>()
+        let excludedFlights = includingExcluded ? [] : Set(trip.excludedFlightIds ?? [])
+        let excludedStays = includingExcluded ? [] : Set(trip.excludedStayIds ?? [])
         let tripFlights = (flights + pastFlights)
-            .filter { seen.insert($0.id).inserted && trip.startDate <= $0.date && $0.date <= trip.endDate && $0.state != "cancelled" }
+            .filter { seen.insert($0.id).inserted && trip.startDate <= $0.date && $0.date <= trip.endDate && $0.state != "cancelled" && !excludedFlights.contains($0.id) }
             .sorted { ($0.presentation?.departure.display ?? .distantFuture) < ($1.presentation?.departure.display ?? .distantFuture) }
         let tripActivities = activities.filter { $0.tripId == trip.id }
         return TripContents(
             trip: trip,
             flights: tripFlights,
-            stays: stays.filter { $0.checkIn <= trip.endDate && $0.checkOut >= trip.startDate }.sorted { $0.checkIn < $1.checkIn },
+            stays: stays.filter { $0.checkIn <= trip.endDate && $0.checkOut >= trip.startDate && !excludedStays.contains($0.id) }.sorted { $0.checkIn < $1.checkIn },
             activities: tripActivities.filter { !$0.isIdea },
             ideas: tripActivities.filter(\.isIdea)
         )

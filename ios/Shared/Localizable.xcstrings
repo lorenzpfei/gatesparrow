@@ -689,6 +689,23 @@
         }
       }
     },
+    "activity.trip": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trip"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reise"
+          }
+        }
+      }
+    },
     "activity.unscheduled": {
       "extractionState": "manual",
       "localizations": {
@@ -2712,19 +2729,104 @@
         }
       }
     },
-    "gap.title %@ %@": {
+    "gap.closed_during_gap": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ from %2$@"
+            "value": "Not open long enough in this gap"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ ab %2$@"
+            "value": "In der Lücke nicht lange genug geöffnet"
+          }
+        }
+      }
+    },
+    "gap.closed_that_day": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closed that day"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An diesem Tag geschlossen"
+          }
+        }
+      }
+    },
+    "gap.does_not_fit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Does not fit"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passt nicht"
+          }
+        }
+      }
+    },
+    "gap.fits": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fits this gap"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passt in die Lücke"
+          }
+        }
+      }
+    },
+    "gap.range %@ %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free from %1$@ to %2$@ (%3$@). Ideas are checked against travel time, duration and opening hours."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frei von %1$@ bis %2$@ (%3$@). Ideen werden mit Weg, Dauer und Öffnungszeiten geprüft."
+          }
+        }
+      }
+    },
+    "gap.too_long %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too long, takes %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu lang, dauert %@"
           }
         }
       }
@@ -4044,13 +4146,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Share a link from Airbnb or Booking.com."
+            "value": "Share a web link, for example from Safari, Airbnb or Booking.com."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teile einen Link aus Airbnb oder Booking.com."
+            "value": "Teile einen Weblink, zum Beispiel aus Safari, Airbnb oder Booking.com."
           }
         }
       }
@@ -4078,13 +4180,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open GateSparrow to finish adding this stay."
+            "value": "Open GateSparrow to finish adding it."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Öffne GateSparrow, um die Unterkunft fertig einzutragen."
+            "value": "Öffne GateSparrow, um den Eintrag fertig anzulegen."
           }
         }
       }
@@ -4102,6 +4204,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gespeichert"
+          }
+        }
+      }
+    },
+    "shared.as_activity": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As an activity idea"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Als Idee für eine Aktivität"
+          }
+        }
+      }
+    },
+    "shared.as_stay": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As a stay"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Als Unterkunft"
+          }
+        }
+      }
+    },
+    "shared.no_trip": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create a trip to save activities."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lege eine Reise an, um Aktivitäten zu speichern."
+          }
+        }
+      }
+    },
+    "shared.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save link"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link speichern"
           }
         }
       }
@@ -5123,6 +5293,23 @@
         }
       }
     },
+    "timeline.tight %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only %1$@ for %2$@ of travel"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur %1$@ Zeit für %2$@ Weg"
+          }
+        }
+      }
+    },
     "timeline.today %@": {
       "extractionState": "manual",
       "localizations": {
@@ -5208,6 +5395,23 @@
         }
       }
     },
+    "travel.accessibility %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Travel time %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wegzeit %@"
+          }
+        }
+      }
+    },
     "trip.activities %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -5262,6 +5466,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gehört dazu"
+          }
+        }
+      }
+    },
+    "trip.contains_footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untick a flight or stay to leave it out of this trip."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entferne den Haken, um einen Flug oder eine Unterkunft aus der Reise zu nehmen."
           }
         }
       }

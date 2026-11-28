@@ -7,8 +7,15 @@ struct AirportInfo: Decodable, Identifiable, Hashable {
     var city: String
     var country: String
     var cc: String?
+    var lat: Double?
+    var lon: Double?
 
     var id: String { iata }
+
+    var place: Place? {
+        guard let lat, let lon else { return nil }
+        return Place(latitude: lat, longitude: lon)
+    }
 
     var flagImageName: String? {
         cc.map { "flag-\($0.lowercased())" }

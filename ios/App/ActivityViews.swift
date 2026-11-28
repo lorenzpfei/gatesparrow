@@ -84,6 +84,7 @@ struct AddActivityView: View {
     let day: String?
     let time: String?
     let scheduled: Bool
+    var initialLink: String?
     let onDone: () -> Void
     @Environment(FlightStore.self) private var store
     @State private var phase = Phase.link
@@ -106,6 +107,11 @@ struct AddActivityView: View {
         }
         .navigationTitle("activity.add")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard let initialLink, link.isEmpty else { return }
+            link = initialLink
+            await load()
+        }
         .toolbar {
             if isLinkPhase {
                 ToolbarItem(placement: .cancellationAction) {
@@ -185,9 +191,13 @@ struct ActivityEditorView: View {
         initialAddress = form.address
     }
 
+    private var selectedTrip: Trip {
+        store.trips.first { $0.id == form.tripId } ?? trip
+    }
+
     private var dateRange: ClosedRange<Date> {
-        let start = min(trip.start ?? form.date, form.date)
-        let end = max(trip.end ?? form.date, form.date)
+        let start = min(selectedTrip.start ?? form.date, form.date)
+        let end = max(selectedTrip.end ?? form.date, form.date)
         return start...end
     }
 
@@ -203,6 +213,11 @@ struct ActivityEditorView: View {
             }
             Section {
                 TextField("activity.name_placeholder", text: $form.name)
+                if store.trips.count > 1 {
+                    Picker("activity.trip", selection: $form.tripId) {
+                        ForEach(store.trips) { Text($0.displayName).tag($0.id) }
+                    }
+                }
             }
             Section {
                 Toggle("activity.scheduled", isOn: $form.isScheduled)
@@ -514,47 +529,177 @@ struct IdeasView: View {
     }
 }
 
+struct IdeaFit: Identifiable, Hashable {
+    enum Verdict: Hashable { case fits, tooLong, closedThatDay, closedDuringGap }
+
+    let idea: Activity
+    let start: Date
+    let travelIn: TravelEstimate?
+    let verdict: Verdict
+
+    var id: Int { idea.id }
+
+    init(idea: Activity, target: GapTarget, travel: (TravelLeg) -> TravelEstimate?) {
+        self.idea = idea
+        let zone = idea.timeZone.flatMap(TimeZone.init(identifier:)) ?? target.timeZone
+        let place = Place(idea.coordinate)
+        let travelIn = target.before.flatMap { from in place.map { TravelLeg(from: from, to: $0) } }.flatMap(travel)
+        let travelOut = place.flatMap { from in target.after.map { TravelLeg(from: from, to: $0) } }.flatMap(travel)
+        let duration = TimeInterval(idea.durationMinutes * 60)
+        var start = TripClock.roundedUp(target.from.addingTimeInterval(travelIn?.seconds ?? 0))
+        var verdict = Verdict.fits
+        if !idea.openingHours.isEmpty, let weekday = TripClock.weekday(target.day) {
+            let windows = idea.openingHours.filter { $0.days.contains(weekday) }.compactMap { hours -> (opens: Date, closes: Date)? in
+                guard let opens = TripClock.moment(target.day, hours.opens, in: zone), let closes = TripClock.moment(target.day, hours.closes, in: zone) else { return nil }
+                return (opens, closes > opens ? closes : closes.addingTimeInterval(86_400))
+            }
+            if windows.isEmpty {
+                verdict = .closedThatDay
+            } else if let window = windows.first(where: { max(start, $0.opens).addingTimeInterval(duration) <= $0.closes }) {
+                start = max(start, window.opens)
+            } else {
+                verdict = .closedDuringGap
+            }
+        }
+        if verdict == .fits, start.addingTimeInterval(duration + (travelOut?.seconds ?? 0)) > target.to {
+            verdict = .tooLong
+        }
+        self.start = start
+        self.travelIn = travelIn
+        self.verdict = verdict
+    }
+
+    static func legs(_ ideas: [Activity], target: GapTarget) -> [TravelLeg] {
+        ideas.compactMap { Place($0.coordinate) }.flatMap { place in
+            [target.before.map { TravelLeg(from: $0, to: place) }, target.after.map { TravelLeg(from: place, to: $0) }].compactMap { $0 }
+        }
+    }
+}
+
 struct GapIdeasView: View {
     let contents: TripContents
     let target: GapTarget
     let onDone: () -> Void
     @State private var isAddingLink = false
-    @State private var scheduling: Activity?
+    @State private var scheduling: IdeaFit?
 
     var body: some View {
+        let fits = contents.ideas.map { IdeaFit(idea: $0, target: target, travel: { TravelTimes.shared.estimate($0) }) }
+        let matching = fits.filter { $0.verdict == .fits }
+        let other = fits.filter { $0.verdict != .fits }
         List {
             Section {
                 Button("activity.add_from_link", systemImage: "link") { isAddingLink = true }
+            } footer: {
+                Text("gap.range \(TripClock.time(target.from, in: target.timeZone)) \(TripClock.time(target.to, in: target.timeZone)) \(TripClock.duration(target.to.timeIntervalSince(target.from)))")
             }
-            if !contents.ideas.isEmpty {
-                Section("trip.ideas") {
-                    ForEach(contents.ideas) { idea in
-                        Button { scheduling = idea } label: { ActivityRow(activity: idea) }
-                            .buttonStyle(.plain)
-                    }
+            if !matching.isEmpty {
+                Section("gap.fits") {
+                    ForEach(matching) { row($0) }
+                }
+            }
+            if !other.isEmpty {
+                Section("gap.does_not_fit") {
+                    ForEach(other) { row($0) }
                 }
             }
         }
-        .navigationTitle(Text("gap.title \(StayDay.date(target.day)?.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) ?? target.day) \(target.time)"))
+        .navigationTitle(Text(verbatim: StayDay.date(target.day)?.formatted(.dateTime.weekday(.wide).day().month(.wide)) ?? target.day))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("action.cancel", action: onDone)
             }
         }
+        .task(id: target) {
+            await TravelTimes.shared.request(IdeaFit.legs(contents.ideas, target: target))
+        }
         .navigationDestination(isPresented: $isAddingLink) {
             AddActivityView(trip: contents.trip, day: target.day, time: target.time, scheduled: true, onDone: onDone)
         }
-        .navigationDestination(item: $scheduling) { idea in
-            ActivityEditorView(form: scheduled(idea), trip: contents.trip, existing: idea, onDone: onDone)
+        .navigationDestination(item: $scheduling) { fit in
+            ActivityEditorView(form: scheduled(fit), trip: contents.trip, existing: fit.idea, onDone: onDone)
         }
     }
 
-    private func scheduled(_ idea: Activity) -> ActivityForm {
-        var form = ActivityForm(activity: idea, trip: contents.trip)
+    private func row(_ fit: IdeaFit) -> some View {
+        Button { scheduling = fit } label: {
+            HStack(spacing: 12) {
+                ActivityImage(activity: fit.idea)
+                    .frame(width: 48, height: 48)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(fit.idea.name).font(.headline).lineLimit(2)
+                    HStack(spacing: 6) {
+                        verdictText(fit)
+                        if fit.verdict == .fits, let travel = fit.travelIn, travel.seconds > 0 {
+                            TravelLabel(estimate: travel)
+                        }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.inkSecondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func verdictText(_ fit: IdeaFit) -> Text {
+        let zone = target.timeZone
+        let end = fit.start.addingTimeInterval(TimeInterval(fit.idea.durationMinutes * 60))
+        return switch fit.verdict {
+        case .fits: Text(verbatim: "\(TripClock.time(fit.start, in: zone))–\(TripClock.time(end, in: zone))")
+        case .tooLong: Text("gap.too_long \(TripClock.duration(TimeInterval(fit.idea.durationMinutes * 60)))")
+        case .closedThatDay: Text("gap.closed_that_day")
+        case .closedDuringGap: Text("gap.closed_during_gap")
+        }
+    }
+
+    private func scheduled(_ fit: IdeaFit) -> ActivityForm {
+        var form = ActivityForm(activity: fit.idea, trip: contents.trip)
         form.isScheduled = true
         form.date = StayDay.date(target.day) ?? form.date
-        form.startTime = StayDay.time(target.time) ?? form.startTime
+        let start = fit.verdict == .fits ? TripClock.time(fit.start, in: target.timeZone) : target.time
+        form.startTime = StayDay.time(start) ?? form.startTime
         return form
+    }
+}
+
+struct SharedLinkView: View {
+    let link: String
+    let onDone: () -> Void
+    @Environment(FlightStore.self) private var store
+
+    var body: some View {
+        List {
+            Section {
+                if let trip = store.currentTrip {
+                    NavigationLink {
+                        AddActivityView(trip: trip, day: nil, time: nil, scheduled: false, initialLink: link, onDone: onDone)
+                    } label: {
+                        Label("shared.as_activity", systemImage: "ticket")
+                    }
+                }
+                NavigationLink {
+                    AddStayView(initialLink: link, onDone: onDone)
+                } label: {
+                    Label("shared.as_stay", systemImage: "bed.double")
+                }
+            } footer: {
+                if store.currentTrip == nil {
+                    Text("shared.no_trip")
+                }
+            }
+        }
+        .navigationTitle("shared.title")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("action.cancel", action: onDone)
+            }
+        }
     }
 }

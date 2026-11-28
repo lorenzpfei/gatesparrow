@@ -122,6 +122,8 @@ struct TripEditorView: View {
     @State private var name: String
     @State private var start: Date
     @State private var end: Date
+    @State private var excludedFlights: Set<Int>
+    @State private var excludedStays: Set<Int>
     @State private var isSaving = false
     @State private var isConfirmingDelete = false
     @State private var errorMessage: String?
@@ -133,10 +135,12 @@ struct TripEditorView: View {
         _name = State(initialValue: existing?.name ?? "")
         _start = State(initialValue: existing?.start ?? today)
         _end = State(initialValue: existing?.end ?? Calendar.current.date(byAdding: .day, value: 3, to: today) ?? today)
+        _excludedFlights = State(initialValue: Set(existing?.excludedFlightIds ?? []))
+        _excludedStays = State(initialValue: Set(existing?.excludedStayIds ?? []))
     }
 
     private var preview: TripContents {
-        store.contents(of: Trip(id: existing?.id ?? -1, name: nil, startDate: StayDay.string(start), endDate: StayDay.string(end), auto: false))
+        store.contents(of: Trip(id: existing?.id ?? -1, name: nil, startDate: StayDay.string(start), endDate: StayDay.string(end), auto: false), includingExcluded: true)
     }
 
     var body: some View {
@@ -152,17 +156,23 @@ struct TripEditorView: View {
             }
             let contents = preview
             if !contents.flights.isEmpty || !contents.stays.isEmpty {
-                Section("trip.contains") {
+                Section {
                     ForEach(contents.flights) { flight in
-                        Label {
-                            Text(verbatim: [flight.attributes?.ident ?? flight.ident, flight.presentation.map { "\($0.attributes.originIata)–\($0.attributes.destinationIata)" }].compactMap { $0 }.joined(separator: " · "))
-                        } icon: {
-                            Image(systemName: "airplane")
-                        }
+                        toggleRow(
+                            Text(verbatim: [flight.attributes?.ident ?? flight.ident, flight.presentation.map { "\($0.attributes.originIata)–\($0.attributes.destinationIata)" }].compactMap { $0 }.joined(separator: " · ")),
+                            symbol: "airplane",
+                            isIncluded: !excludedFlights.contains(flight.id)
+                        ) { excludedFlights.formSymmetricDifference([flight.id]) }
                     }
                     ForEach(contents.stays) { stay in
-                        Label { Text(stay.name) } icon: { Image(systemName: "bed.double") }
+                        toggleRow(Text(stay.name), symbol: "bed.double", isIncluded: !excludedStays.contains(stay.id)) {
+                            excludedStays.formSymmetricDifference([stay.id])
+                        }
                     }
+                } header: {
+                    Text("trip.contains")
+                } footer: {
+                    Text("trip.contains_footer")
                 }
             }
             if existing != nil {
@@ -203,11 +213,34 @@ struct TripEditorView: View {
         }
     }
 
+    private func toggleRow(_ title: Text, symbol: String, isIncluded: Bool, toggle: @escaping () -> Void) -> some View {
+        Button(action: toggle) {
+            HStack {
+                Label { title } icon: { Image(systemName: symbol) }
+                    .foregroundStyle(isIncluded ? Color.primary : Palette.inkSecondary)
+                Spacer()
+                Image(systemName: isIncluded ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(isIncluded ? Palette.accent : Palette.inkSecondary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isIncluded ? .isSelected : [])
+    }
+
     private func save() async {
         guard let client = store.client else { return }
         isSaving = true
         defer { isSaving = false }
-        let draft = TripDraft(name: name.trimmingCharacters(in: .whitespaces), startDate: StayDay.string(start), endDate: StayDay.string(end))
+        let contents = preview
+        let draft = TripDraft(
+            name: name.trimmingCharacters(in: .whitespaces),
+            startDate: StayDay.string(start),
+            endDate: StayDay.string(end),
+            excludedFlightIds: contents.flights.map(\.id).filter(excludedFlights.contains),
+            excludedStayIds: contents.stays.map(\.id).filter(excludedStays.contains)
+        )
         do {
             if let existing {
                 _ = try await client.updateTrip(id: existing.id, draft)
@@ -242,7 +275,7 @@ struct TripTimelineView: View {
 
     private func timeline(_ contents: TripContents) -> some View {
         TimelineView(.everyMinute) { context in
-            let timeline = TripTimeline(contents: contents, now: context.date)
+            let timeline = TripTimeline(contents: contents, now: context.date, travel: { TravelTimes.shared.estimate($0) })
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
@@ -272,7 +305,11 @@ struct TripTimelineView: View {
                 .task {
                     guard !didScroll, let target = timeline.scrollTarget else { return }
                     didScroll = true
+                    await Task.yield()
                     proxy.scrollTo(target, anchor: .top)
+                }
+                .task(id: timeline.legs) {
+                    await TravelTimes.shared.request(timeline.legs)
                 }
             }
         }
@@ -327,8 +364,20 @@ struct TripTimelineView: View {
         case .item(let item, let muted):
             ItemRow(item: item)
                 .opacity(muted ? 0.5 : 1)
-        case .gap(_, _, let from, let to, let lead, let remaining, let target):
-            GapRow(text: gapText(to.timeIntervalSince(from), lead: lead, remaining: remaining), target: target, height: gapHeight(to.timeIntervalSince(from))) { gap = $0 }
+        case .gap(_, _, let from, let to, let lead, let remaining, let travel, let target):
+            GapRow(text: gapText(to.timeIntervalSince(from), lead: lead, remaining: remaining), target: target, travel: travel, isTight: (travel?.seconds ?? 0) > to.timeIntervalSince(from), height: gapHeight(to.timeIntervalSince(from))) { gap = $0 }
+        case .tight(_, _, let available, let travel):
+            Label {
+                Text("timeline.tight \(TripClock.duration(available)) \(TripClock.duration(travel.seconds))")
+            } icon: {
+                Image(systemName: travel.mode.symbol)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Palette.warning)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(Palette.warningSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         case .morning(_, let until, let target):
             GapRow(text: Text("timeline.free_until \(TripClock.time(until, in: zone))"), target: target) { gap = $0 }
         case .evening(_, let from, let target):
@@ -393,6 +442,8 @@ private struct DayHeader: View {
 private struct GapRow: View {
     let text: Text
     let target: GapTarget?
+    var travel: TravelEstimate?
+    var isTight = false
     var height: CGFloat = 36
     let onAdd: (GapTarget) -> Void
 
@@ -402,10 +453,23 @@ private struct GapRow: View {
                 .stroke(Palette.inkSecondary.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [1.5, 4]))
                 .frame(width: 2)
                 .padding(.leading, 22)
-            text
-                .font(.subheadline)
-                .foregroundStyle(Palette.inkSecondary)
-                .monospacedDigit()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    text.foregroundStyle(Palette.inkSecondary)
+                    if let travel, travel.seconds > 0 {
+                        Text(verbatim: "·").foregroundStyle(Palette.inkSecondary)
+                        TravelLabel(estimate: travel, isTight: isTight)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    text.foregroundStyle(Palette.inkSecondary)
+                    if let travel, travel.seconds > 0 {
+                        TravelLabel(estimate: travel, isTight: isTight)
+                    }
+                }
+            }
+            .font(.subheadline)
+            .monospacedDigit()
             Spacer(minLength: 8)
             if let target {
                 Button("timeline.fill_gap", systemImage: "plus") { onAdd(target) }

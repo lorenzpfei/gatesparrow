@@ -55,7 +55,11 @@ private struct RootView: View {
         }
         .sheet(item: $store.pendingStayLink) { pending in
             NavigationStack {
-                AddStayView(initialLink: pending.link) { store.pendingStayLink = nil }
+                if StayLinks.isStayLink(pending.link) {
+                    AddStayView(initialLink: pending.link) { store.pendingStayLink = nil }
+                } else {
+                    SharedLinkView(link: pending.link) { store.pendingStayLink = nil }
+                }
             }
         }
     }

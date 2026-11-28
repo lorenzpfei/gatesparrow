@@ -105,6 +105,11 @@ enum StayLinks {
         return detector?.firstMatch(in: text, range: range)?.url
     }
 
+    static func isStayLink(_ text: String) -> Bool {
+        guard let host = firstURL(in: text)?.host()?.lowercased() else { return false }
+        return host == "abnb.me" || host.contains("airbnb.") || host == "booking.com" || host.hasSuffix(".booking.com")
+    }
+
     static func dates(in url: URL) -> (checkIn: Date, checkOut: Date)? {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let value = { (names: [String]) in items.first { names.contains($0.name) }?.value.flatMap(StayDay.date) }
