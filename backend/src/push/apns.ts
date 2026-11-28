@@ -11,7 +11,7 @@ export type ApnsConfig = {
 
 export type PushRequest = {
   token: string;
-  pushType: "liveactivity" | "alert";
+  pushType: "liveactivity" | "alert" | "background";
   priority: 5 | 10;
   payload: unknown;
 };

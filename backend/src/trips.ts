@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { Sql } from "./db.ts";
 import { clusterTrips, planTrips, type StoredTrip, type TripItem } from "./domain/trips.ts";
+import { guestScope } from "./sharing.ts";
 import { decodeEntities, downloadImage, fetchFollowing, jsonLdObjects, meta, number, text, type JsonLd } from "./stays.ts";
 
 export type OpeningHours = { days: number[]; opens: string; closes: string };
@@ -321,9 +322,12 @@ const activityBody = {
 export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
   const tripColumns = sql`id, name, start_date, end_date, auto, excluded_flight_ids, excluded_stay_ids, emoji, image is not null as has_image`;
 
-  app.get("/trips", async () => {
-    await syncTrips(sql);
-    const rows = await sql<TripRow[]>`select ${tripColumns} from trips where deleted_at is null order by start_date, id`;
+  app.get("/trips", async (request) => {
+    const scope = await guestScope(sql, request);
+    if (!scope) await syncTrips(sql);
+    const rows = await sql<TripRow[]>`
+      select ${tripColumns} from trips where deleted_at is null and (${scope?.tripId ?? null}::bigint is null or id = ${scope?.tripId ?? null})
+      order by start_date, id`;
     return rows.map(presentTrip);
   });
 
@@ -379,10 +383,11 @@ export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
     async (request) => previewActivity(request.body.url),
   );
 
-  app.get("/activities", async () => {
+  app.get("/activities", async (request) => {
+    const scope = await guestScope(sql, request);
     const rows = await sql<ActivityRow[]>`
       select ${activityColumns(sql)} from activities
-      where trip_id in (select id from trips where deleted_at is null)
+      where trip_id in (select id from trips where deleted_at is null) and (${scope?.tripId ?? null}::bigint is null or trip_id = ${scope?.tripId ?? null})
       order by activity_date nulls last, start_time nulls last, id`;
     return rows.map(presentActivity);
   });

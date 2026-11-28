@@ -10,6 +10,7 @@ import type { FlightState } from "./domain/state.ts";
 import { invalidateSchedule, tick } from "./scheduler.ts";
 import { registerStayRoutes } from "./stays.ts";
 import { registerTripRoutes } from "./trips.ts";
+import { guestAccess, guestScope, registerSharing } from "./sharing.ts";
 import { delayMinutes, displayIdent, normalize, type AeroFlight, type FlightSnapshot } from "./domain/snapshot.ts";
 
 const tokenMatches = (header: string | undefined, expected: string | undefined): boolean => {
@@ -73,11 +74,16 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
     return tick(tracker);
   });
 
+  registerSharing(app, sql, tracker.apns);
+
   app.addHook("onRequest", async (request, reply) => {
-    if (request.url === "/health" || request.url === "/internal/tick") return;
-    if (!tokenMatches(request.headers.authorization, config.apiBearerToken)) {
-      return reply.code(401).send({ error: "unauthorized" });
+    if (request.url === "/health" || request.url === "/internal/tick" || request.url.startsWith("/join/")) return;
+    if (tokenMatches(request.headers.authorization, config.apiBearerToken)) {
+      request.access = { kind: "owner" };
+      return;
     }
+    request.access = await guestAccess(sql, request.headers.authorization);
+    if (!request.access) return reply.code(401).send({ error: "unauthorized" });
   });
 
   const cacheLookups = async (flights: AeroFlight[]) => {
@@ -257,14 +263,16 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
     },
   );
 
-  app.get("/flights", async () => {
+  app.get("/flights", async (request) => {
+    const scope = await guestScope(sql, request);
     const flights = await sql<FlightRow[]>`
       select * from flights where not archived or flight_date >= current_date - 1
       order by flight_date, id`;
-    return Promise.all(flights.map(present));
+    return Promise.all(flights.filter((f) => !scope || scope.flightVisible(f.id, f.flight_date.toISOString().slice(0, 10))).map(present));
   });
 
-  app.get("/flights/past", async () => {
+  app.get("/flights/past", async (request) => {
+    const scope = await guestScope(sql, request);
     const now = Date.now();
     const rows = await sql<(FlightRow & { normalized: FlightSnapshot | null })[]>`
       select f.*, s.normalized from flights f
@@ -274,6 +282,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       where f.archived and not f.replay
       order by f.flight_date desc, f.id desc`;
     return rows.flatMap((row) => {
+      if (scope && !scope.flightVisible(row.id, row.flight_date.toISOString().slice(0, 10))) return [];
       const snapshot = row.normalized ?? (row.schedule ? normalize(row.schedule) : null);
       if (!snapshot) return [];
       const observation = plannedObservation(snapshot, row.state);
@@ -352,6 +361,10 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
   });
 
   app.post<{ Body: { token: string } }>("/devices/device-token", { schema: { body: tokenBody } }, async (request) => {
+    if (request.access?.kind === "guest") {
+      await sql`update trip_shares set device_token = ${request.body.token} where id = ${request.access.shareId}`;
+      return { ok: true };
+    }
     await sql`insert into devices (id, device_token) values (1, ${request.body.token})
       on conflict (id) do update set device_token = excluded.device_token, updated_at = now()`;
     return { ok: true };

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { Sql } from "./db.ts";
 import { USER_AGENT } from "./airports/shared.ts";
+import { guestScope } from "./sharing.ts";
 
 export type StayPreview = {
   provider: "airbnb" | "booking" | "other";
@@ -240,9 +241,10 @@ export function registerStayRoutes(app: FastifyInstance, sql: Sql): void {
     async (request) => previewStay(request.body.url),
   );
 
-  app.get("/stays", async () => {
+  app.get("/stays", async (request) => {
+    const scope = await guestScope(sql, request);
     const rows = await sql<StayRow[]>`select ${columns(sql)} from stays order by check_in, id`;
-    return rows.map(present);
+    return rows.map(present).filter((stay) => !scope || scope.stayVisible(stay.id, stay.checkIn, stay.checkOut));
   });
 
   app.post<{ Body: StayBody }>("/stays", { bodyLimit: 6_000_000, schema: { body: stayBody } }, async (request, reply) => {

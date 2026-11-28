@@ -230,4 +230,19 @@ alter table trips add column image bytea;
 alter table trips add column image_type text;
 `,
   },
+  {
+    name: "016_trip_shares",
+    sql: `
+create table trip_shares (
+  id bigserial primary key,
+  trip_id bigint not null references trips (id) on delete cascade,
+  label text,
+  token_hash text not null unique,
+  device_token text,
+  created_at timestamptz not null default now(),
+  last_seen_at timestamptz,
+  revoked_at timestamptz
+);
+`,
+  },
 ];
