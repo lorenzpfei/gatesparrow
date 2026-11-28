@@ -50,7 +50,7 @@ private struct RootView: View {
         @Bindable var store = store
         TabView {
             Tab("trip.tab", systemImage: "suitcase") { TripTab() }
-            Tab("list.title", systemImage: "airplane") { FlightListView() }
+            Tab("list.title", systemImage: "ticket") { FlightListView() }
             Tab("past.tab", systemImage: "clock.arrow.circlepath") { PastFlightsView() }
         }
         .sheet(item: $store.pendingStayLink) { pending in

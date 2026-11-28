@@ -3330,13 +3330,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flights"
+            "value": "Bookings"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flüge"
+            "value": "Buchungen"
           }
         }
       }
