@@ -16,6 +16,8 @@ export type GuestScope = {
   tripId: number;
   start: string;
   end: string;
+  excludedFlightIds: number[];
+  excludedStayIds: number[];
   flightVisible: (id: number, date: string) => boolean;
   stayVisible: (id: number, checkIn: string, checkOut: string) => boolean;
 };
@@ -51,6 +53,8 @@ export function scopeFor(tripId: number, trip: { start: string; end: string; exc
     tripId,
     start,
     end,
+    excludedFlightIds: [...excludedFlights].sort((a, b) => a - b),
+    excludedStayIds: [...excludedStays].sort((a, b) => a - b),
     flightVisible: (id, date) => !excludedFlights.has(id) && start <= date && date <= end,
     stayVisible: (id, checkIn, checkOut) => !excludedStays.has(id) && checkIn <= end && checkOut >= start,
   };
@@ -58,6 +62,9 @@ export function scopeFor(tripId: number, trip: { start: string; end: string; exc
 
 type Body = Record<string, unknown> | undefined;
 type Params = { id?: number } | undefined;
+
+const sameIds = (given: unknown, current: number[]) =>
+  JSON.stringify(Array.isArray(given) ? [...(given as number[])].sort((a, b) => a - b) : []) === JSON.stringify(current);
 
 const OPEN_TO_GUESTS = new Set([
   "GET /me",
@@ -90,7 +97,8 @@ async function guestMayCall(sql: Sql, route: string, request: FastifyRequest, sc
   const staysInRange = () => typeof body?.checkIn === "string" && typeof body.checkOut === "string" && body.checkIn <= scope.end && body.checkOut >= scope.start;
   switch (route) {
     case "PATCH /trips/:id":
-      return id === scope.tripId && body?.startDate === scope.start && body?.endDate === scope.end;
+      return id === scope.tripId && body?.startDate === scope.start && body?.endDate === scope.end &&
+        sameIds(body?.excludedFlightIds, scope.excludedFlightIds) && sameIds(body?.excludedStayIds, scope.excludedStayIds);
     case "GET /trips/:id/image":
       return id === scope.tripId;
     case "POST /activities":
