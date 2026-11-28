@@ -27,6 +27,7 @@ struct ActivityForm {
     var openingHours: [OpeningHours] = []
     var notes = ""
     var imageUrl: String?
+    var imageUrls: [String] = []
     var imageData: Data?
 
     init(trip: Trip, day: String?, time: String?, scheduled: Bool) {
@@ -59,6 +60,7 @@ struct ActivityForm {
         latitude = preview.latitude
         longitude = preview.longitude
         imageUrl = preview.imageUrl
+        imageUrls = preview.imageUrls ?? [preview.imageUrl].compactMap { $0 }
         openingHours = preview.openingHours
         if let minutes = preview.durationMinutes {
             durationMinutes = minutes
@@ -72,14 +74,27 @@ struct ActivityForm {
     }
 
     mutating func locate(near center: CLLocationCoordinate2D?) async {
-        let query = address.isEmpty ? ([name] + [city].compactMap { $0 }).filter { !$0.isEmpty }.joined(separator: ", ") : address
-        guard !query.isEmpty, let match = await PlaceSearch.first(query, near: center) else { return }
-        latitude = match.latitude
-        longitude = match.longitude
-        if address.isEmpty { address = match.address ?? "" }
-        city = city ?? match.city
-        countryCode = match.countryCode ?? countryCode
-        timeZone = match.timeZone ?? timeZone
+        if let latitude, let longitude {
+            guard address.isEmpty, !name.isEmpty,
+                  let match = await PlaceSearch.first(name, near: CLLocationCoordinate2D(latitude: latitude, longitude: longitude), within: 2_000, orUpTo: 2_000)
+            else { return }
+            address = match.address ?? ""
+            city = city ?? match.city
+            countryCode = match.countryCode ?? countryCode
+            timeZone = match.timeZone ?? timeZone
+            return
+        }
+        let byName = ([name] + [city].compactMap { $0 }).filter { !$0.isEmpty }.joined(separator: ", ")
+        for query in [address, byName] where !query.isEmpty {
+            guard let match = await PlaceSearch.first(query, near: center), match.fits(address) else { continue }
+            latitude = match.latitude
+            longitude = match.longitude
+            if address.isEmpty { address = match.address ?? "" }
+            city = city ?? match.city
+            countryCode = match.countryCode ?? countryCode
+            timeZone = match.timeZone ?? timeZone
+            return
+        }
     }
 
     private static func defaultDay(_ trip: Trip) -> Date {
@@ -177,16 +192,21 @@ struct AddActivityView: View {
         if let preview = try? await client.previewActivity(url: pageURL.absoluteString, html: page?.html) {
             form.apply(preview)
         }
-        if let image = form.imageUrl.flatMap({ URL(string: $0, relativeTo: pageURL)?.absoluteURL }) {
-            form.imageData = await StayPhoto.download(image)
+        form.imageUrl = nil
+        for candidate in form.imageUrls.compactMap({ URL(string: $0, relativeTo: pageURL)?.absoluteURL }) {
+            guard let data = await StayPhoto.download(candidate) else { continue }
+            form.imageUrl = candidate.absoluteString
+            form.imageData = data
+            break
         }
         if form.name.isEmpty || form.imageData == nil {
             let metadata = await LinkMetadata.load(pageURL)
             if form.name.isEmpty { form.name = metadata.title ?? "" }
             if form.imageData == nil { form.imageData = metadata.image }
         }
-        if form.name.isEmpty { form.name = url.host()?.replacing(#/^www\./#, with: "") ?? "" }
-        if form.latitude == nil {
+        if form.name.isEmpty {
+            form.name = url.host()?.replacing(#/^www\./#, with: "") ?? ""
+        } else if form.latitude == nil || form.address.isEmpty {
             await form.locate(near: store.contents(of: trip).searchCenter(on: form.date))
         }
         phase = .edit(form)
@@ -314,12 +334,17 @@ struct ActivityEditorView: View {
         defer { isSaving = false }
         var form = form
         form.address = form.address.trimmingCharacters(in: .whitespacesAndNewlines)
-        if form.latitude == nil || (!form.address.isEmpty && form.address != initialAddress) {
+        if !form.address.isEmpty && form.address != initialAddress {
+            form.latitude = nil
+            form.longitude = nil
+        }
+        if form.latitude == nil {
             await form.locate(near: store.contents(of: selectedTrip).searchCenter(on: form.date))
         }
         let address = form.address
         if form.timeZone == nil || form.latitude == nil,
-           let place = await StayGeocoder.place(address: form.latitude == nil ? address.nilIfEmpty : nil, latitude: form.latitude, longitude: form.longitude) {
+           let place = await StayGeocoder.place(address: form.latitude == nil ? address.nilIfEmpty : nil, latitude: form.latitude, longitude: form.longitude),
+           form.latitude != nil || PlaceSearch.place(postalCode: place.postalCode, city: place.city, fits: address) {
             form.latitude = form.latitude ?? place.latitude
             form.longitude = form.longitude ?? place.longitude
             form.city = form.city ?? place.city

@@ -14,6 +14,7 @@ export type ActivityPreview = {
   latitude: number | null;
   longitude: number | null;
   imageUrl: string | null;
+  imageUrls: string[];
   date: string | null;
   startTime: string | null;
   durationMinutes: number | null;
@@ -84,7 +85,12 @@ const isoMinutes = (value: unknown): number | null => {
 const GENERIC_TITLE = /^(home|homepage|start|startseite|in[ií]cio|inicio|accueil|welcome|willkommen)$/i;
 
 const types = (item: JsonLd): string[] => [item["@type"]].flat().filter((type): type is string => typeof type === "string");
-const IGNORED = new Set(["WebSite", "WebPage", "BreadcrumbList", "ImageObject", "Person", "SearchAction", "ListItem", "Offer", "AggregateRating", "Review"]);
+const IGNORED = new Set(["WebSite", "WebPage", "BreadcrumbList", "ImageObject", "Person", "SearchAction", "ListItem", "Offer", "AggregateRating", "Review", "Organization", "Corporation", "Brand"]);
+const isIgnored = (item: JsonLd): boolean => {
+  const itemTypes = types(item);
+  return itemTypes.length > 0 && itemTypes.every((type) => IGNORED.has(type));
+};
+const OUTING = /Trip|Tour|Event|Attraction|Product|Place|Landmark|Museum|Park/;
 
 const ARTICLES = new Set(["Article", "BlogPosting", "NewsArticle"]);
 
@@ -93,7 +99,7 @@ const idOf = (value: unknown): string | null => (typeof value === "object" && va
 const publisherIds = (items: JsonLd[]): Set<string> =>
   new Set(items.filter((item) => types(item).some((type) => ARTICLES.has(type))).flatMap((item) => [item.publisher].flat().map(idOf).filter((id): id is string => !!id)));
 
-const TITLE_SEPARATOR = /\s+(?:\||::|·)\s+/;
+const TITLE_SEPARATOR = /\s+(?:\||::|·|-|–|—)\s+/;
 
 const pageTitle = (title: string): string | null => title.split(TITLE_SEPARATOR).map((part) => part.trim()).find((part) => part && !GENERIC_TITLE.test(part)) ?? null;
 
@@ -112,30 +118,63 @@ const addressOf = (value: unknown): { address: string | null; city: string | nul
   return { address: street ? line : null, city: locality };
 };
 
+const mergeById = (items: JsonLd[]): JsonLd[] => {
+  const byId = new Map<string, JsonLd>();
+  return items.flatMap((item) => {
+    const id = text(item["@id"]);
+    const existing = id ? byId.get(id) : undefined;
+    if (existing) {
+      for (const [key, value] of Object.entries(item)) if (!(key in existing)) existing[key] = value;
+      return [];
+    }
+    const copy = { ...item };
+    if (id) byId.set(id, copy);
+    return [copy];
+  });
+};
+
+type Coordinates = { latitude: number; longitude: number };
+
+const coordinates = (latitude: unknown, longitude: unknown): Coordinates | null => {
+  const lat = number(latitude);
+  const lon = number(longitude);
+  return lat != null && lon != null && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat !== 0 || lon !== 0) ? { latitude: lat, longitude: lon } : null;
+};
+
+const geoOf = (value: unknown): Coordinates | null => {
+  const geo = (typeof value === "object" && value !== null ? value : {}) as JsonLd;
+  return coordinates(geo.latitude, geo.longitude);
+};
+
 export function parseActivityPage(html: string): Omit<ActivityPreview, "url"> {
-  const objects = jsonLdObjects(html);
+  const objects = mergeById(jsonLdObjects(html));
   const publishers = publisherIds(objects);
-  const candidates = objects.filter((item) => text(item.name) && !types(item).some((type) => IGNORED.has(type)) && !publishers.has(idOf(item) ?? ""));
+  const candidates = objects.filter((item) => text(item.name) && !isIgnored(item) && !publishers.has(idOf(item) ?? ""));
   const place =
     candidates.find((item) => item.startDate || item.openingHoursSpecification || item.openingHours) ??
-    candidates.find((item) => item.address || item.geo || item.location);
+    candidates.find((item) => item.address || item.geo || item.location) ??
+    candidates.find((item) => types(item).some((type) => OUTING.test(type)));
   const location = typeof place?.location === "object" && place.location !== null ? (place.location as JsonLd) : null;
   const { address, city } = addressOf(place?.address ?? location?.address);
-  const geo = (place?.geo ?? location?.geo ?? {}) as JsonLd;
-  const start = text(place?.startDate);
+  const geo = geoOf(place?.geo) ?? geoOf(location?.geo);
+  const sessions = new Set(candidates.filter((item) => text(item.name) === text(place?.name)).map((item) => text(item.startDate)).filter(Boolean));
+  const firstStart = text(place?.startDate);
+  const start = sessions.size > 1 ? null : firstStart;
   const end = text(place?.endDate);
   const hasTime = (value: string | null) => !!value && /T\d{2}:\d{2}/.test(value);
-  const eventMinutes = start && end && hasTime(start) && hasTime(end) ? Math.round((Date.parse(end) - Date.parse(start)) / 60_000) : null;
+  const eventMinutes = firstStart && end && hasTime(firstStart) && hasTime(end) ? Math.round((Date.parse(end) - Date.parse(firstStart)) / 60_000) : null;
   const title = html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1];
   const siteName = meta(html, "og:site_name");
+  const images = [...new Set([meta(html, "og:image"), meta(html, "twitter:image"), imageOf(place?.image)].filter((url): url is string => !!url))];
   const titles = [meta(html, "og:title"), meta(html, "twitter:title"), title ? decodeEntities(title).trim() : null].flatMap((value) => (value ? [pageTitle(value)] : []));
   return {
     name: text(place?.name) ?? [...titles, siteName].find((name) => name && !GENERIC_TITLE.test(name)) ?? null,
     address,
     city,
-    latitude: number(geo.latitude),
-    longitude: number(geo.longitude),
-    imageUrl: meta(html, "og:image") ?? meta(html, "twitter:image") ?? imageOf(place?.image),
+    latitude: geo?.latitude ?? null,
+    longitude: geo?.longitude ?? null,
+    imageUrl: images[0] ?? null,
+    imageUrls: images,
     date: start && /^\d{4}-\d{2}-\d{2}/.test(start) ? start.slice(0, 10) : null,
     startTime: start && hasTime(start) ? clock(start.slice(11)) : null,
     durationMinutes: isoMinutes(place?.duration) ?? isoMinutes(place?.timeRequired) ?? (eventMinutes && eventMinutes > 0 && eventMinutes <= 1440 ? eventMinutes : null),
@@ -143,14 +182,74 @@ export function parseActivityPage(html: string): Omit<ActivityPreview, "url"> {
   };
 }
 
+const EMPTY_PAGE: Omit<ActivityPreview, "url"> = { name: null, address: null, city: null, latitude: null, longitude: null, imageUrl: null, imageUrls: [], date: null, startTime: null, durationMinutes: null, openingHours: [] };
+
+const coordinatesIn = (value: string | null): Coordinates | null => {
+  const match = value?.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  return match ? coordinates(match[1], match[2]) : null;
+};
+
+const safeDecode = (value: string): string => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
+const placeFromQuery = (query: string | null): { name: string | null; address: string | null } => {
+  if (!query || coordinatesIn(query)) return { name: null, address: null };
+  const [name, ...rest] = query.split(",").map((part) => part.trim());
+  return { name: name || null, address: rest.length ? rest.join(", ") : null };
+};
+
+export function parseMapLink(url: URL): Omit<ActivityPreview, "url"> | null {
+  const host = url.hostname.toLowerCase();
+  const params = url.searchParams;
+  if (host === "consent.google.com") {
+    const target = params.get("continue");
+    return target && URL.canParse(target) ? parseMapLink(new URL(target)) : null;
+  }
+  const isGoogle = /(^|\.)google\.[a-z.]+$/.test(host) && (host.startsWith("maps.") || url.pathname.startsWith("/maps"));
+  const isApple = host === "maps.apple.com";
+  if (!isGoogle && !isApple) return null;
+  const path = safeDecode(url.pathname);
+  const placeName = path.match(/\/maps\/place\/([^/@]+)/)?.[1]?.replace(/\+/g, " ").trim() ?? null;
+  const query = placeFromQuery(params.get("q") ?? params.get("query"));
+  const pin = path.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
+  const center = path.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+  const point =
+    (pin ? coordinates(pin[1], pin[2]) : null) ??
+    coordinatesIn(params.get("coordinate")) ??
+    coordinatesIn(params.get("ll")) ??
+    coordinatesIn(params.get("q") ?? params.get("query")) ??
+    (center ? coordinates(center[1], center[2]) : null);
+  const name = text(params.get("name")) ?? (placeName && !coordinatesIn(placeName) ? placeName : null) ?? query.name;
+  const address = text(params.get("address")) ?? query.address;
+  if (!name && !point) return null;
+  return { ...EMPTY_PAGE, name, address, latitude: point?.latitude ?? null, longitude: point?.longitude ?? null };
+}
+
+const mapLinkAmong = (links: string[]): ActivityPreview | null => {
+  for (const link of links) {
+    if (!URL.canParse(link)) continue;
+    const url = new URL(link);
+    const place = parseMapLink(url);
+    if (place) return { url: (url.hostname === "consent.google.com" ? url.searchParams.get("continue") : null) ?? link, ...place };
+  }
+  return null;
+};
+
 export async function previewActivity(link: string, pageHtml?: string): Promise<ActivityPreview> {
+  const linked = mapLinkAmong([link]);
+  if (linked && (linked.latitude != null || pageHtml)) return linked;
   if (pageHtml) return { url: meta(pageHtml, "og:url") ?? link, ...parseActivityPage(pageHtml) };
   const start = new URL(link);
   const { hops, html } = await fetchFollowing(start).catch(() => ({ hops: [start], html: null }));
   const last = hops.at(-1)!.toString();
-  if (!html) {
-    return { url: last, name: null, address: null, city: null, latitude: null, longitude: null, imageUrl: null, date: null, startTime: null, durationMinutes: null, openingHours: [] };
-  }
+  const map = mapLinkAmong(hops.map(String).reverse());
+  if (map) return map;
+  if (!html) return { url: last, ...EMPTY_PAGE };
   return { url: meta(html, "og:url") ?? last, ...parseActivityPage(html) };
 }
 

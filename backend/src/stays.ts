@@ -90,8 +90,9 @@ export const jsonLdObjects = (html: string): JsonLd[] =>
 
 export const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
 export const number = (value: unknown): number | null => {
-  const parsed = typeof value === "string" ? Number(value) : value;
-  return typeof parsed === "number" && Number.isFinite(parsed) ? parsed : null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const match = typeof value === "string" ? value.trim().match(/^-?\d+(?:\.\d+)?/) : null;
+  return match ? Number(match[0]) : null;
 };
 
 export function parseListing(html: string): Pick<StayPreview, "name" | "city" | "address" | "latitude" | "longitude" | "imageUrl"> {

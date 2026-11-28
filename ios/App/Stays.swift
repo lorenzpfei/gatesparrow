@@ -151,6 +151,7 @@ nonisolated struct StayPlace: Sendable {
     var latitude: Double?
     var longitude: Double?
     var city: String?
+    var postalCode: String?
     var countryCode: String?
     var timeZone: String?
 }
@@ -162,7 +163,7 @@ nonisolated enum StayGeocoder {
             let handler: @Sendable ([CLPlacemark]?, (any Error)?) -> Void = { placemarks, _ in
                 let placemark = placemarks?.first
                 continuation.resume(returning: placemark.map {
-                    StayPlace(latitude: $0.location?.coordinate.latitude, longitude: $0.location?.coordinate.longitude, city: $0.locality, countryCode: $0.isoCountryCode, timeZone: $0.timeZone?.identifier)
+                    StayPlace(latitude: $0.location?.coordinate.latitude, longitude: $0.location?.coordinate.longitude, city: $0.locality, postalCode: $0.postalCode, countryCode: $0.isoCountryCode, timeZone: $0.timeZone?.identifier)
                 })
             }
             if let address, !address.isEmpty {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clusterTrips, planTrips, type TripItem } from "../src/domain/trips.ts";
-import { parseActivityPage, parseOpeningHours } from "../src/trips.ts";
+import { parseActivityPage, parseOpeningHours, previewActivity } from "../src/trips.ts";
 
 const flight = (date: string, city: string | null = null): TripItem => ({ kind: "flight", start: date, end: date, city });
 const stay = (start: string, end: string, city: string | null = null): TripItem => ({ kind: "stay", start, end, city });
@@ -101,5 +101,51 @@ describe("activity pages", () => {
 
   it("drops a generic greeting from a page title", () => {
     expect(parseActivityPage(`<title>Welcome :: Ultramar</title>`).name).toBe("Ultramar");
+  });
+
+  it("drops a generic page name joined with a dash", () => {
+    expect(parseActivityPage(`<meta property="og:title" content="Home - Museo Jumex">`).name).toBe("Museo Jumex");
+  });
+
+  it("combines nodes that describe the same place and reads coordinates with trailing junk", () => {
+    const attraction = { "@context": "https://schema.org", "@type": "TouristAttraction", "@id": "https://www.chichenitza.com", name: "Chichen Itza", geo: { "@type": "GeoCoordinates", latitude: "20.6822064", longitude: "-88.5707974,16.67" } };
+    const business = { "@context": "https://schema.org", "@type": "LocalBusiness", "@id": "https://www.chichenitza.com", name: "Chichen Itza", address: { "@type": "PostalAddress", streetAddress: "Carr. Costera del Golfo", addressLocality: "Chichen Itza", postalCode: "97751", addressCountry: "MEX" } };
+    const html = [attraction, business].map((item) => `<script type="application/ld+json">${JSON.stringify(item)}</script>`).join("");
+    expect(parseActivityPage(html)).toMatchObject({ name: "Chichen Itza", address: "Carr. Costera del Golfo, 97751 Chichen Itza, MEX", latitude: 20.6822064, longitude: -88.5707974 });
+  });
+
+  it("names a tour after the trip rather than the booking platform's head office", () => {
+    const platform = { "@context": "https://schema.org", "@type": "Organization", name: "GetYourGuide", address: { "@type": "PostalAddress", streetAddress: "Sonnenburger Str. 73", postalCode: "10437", addressLocality: "Berlin", addressCountry: "DE" } };
+    const tour = { "@context": "https://schema.org/", "@type": ["Product", "TouristTrip"], name: "Mexiko-Stadt: Ballonfahrt über Teotihuacán mit Frühstück, Höhle & Pyramiden" };
+    const html = `<meta property="og:title" content="CDMX: Teotihuacan Ballonfahrt mit optionaler Pyramiden Tour | GetYourGuide">${[platform, tour].map((item) => `<script type="application/ld+json">${JSON.stringify(item)}</script>`).join("")}`;
+    expect(parseActivityPage(html)).toMatchObject({ name: "Mexiko-Stadt: Ballonfahrt über Teotihuacán mit Frühstück, Höhle & Pyramiden", address: null, city: null });
+  });
+
+  it("keeps the length of a tour sold in many time slots but not the first slot's date", () => {
+    const slot = (start: string, end: string) => ({ "@context": "https://schema.org", "@type": "Event", name: "Teotihuacán day trip", startDate: start, endDate: end });
+    const html = `<script type="application/ld+json">${JSON.stringify([slot("2026-11-29T09:00:00", "2026-11-29T14:30:00"), slot("2026-11-30T10:00:00", "2026-11-30T15:30:00")])}</script>`;
+    expect(parseActivityPage(html)).toMatchObject({ name: "Teotihuacán day trip", date: null, startTime: null, durationMinutes: 330 });
+  });
+
+  it("offers the structured data image when the Open Graph image is gone", () => {
+    const park = { "@context": "https://schema.org", "@type": "AmusementPark", name: "Xcaret", image: ["https://cdn.example.com/xcaret/xcplus-01.webp"] };
+    const html = `<meta property="og:image" content="https://www.xcaret.com/assets/xcaret/og/og.jpg"><script type="application/ld+json">${JSON.stringify(park)}</script>`;
+    expect(parseActivityPage(html).imageUrls).toEqual(["https://www.xcaret.com/assets/xcaret/og/og.jpg", "https://cdn.example.com/xcaret/xcplus-01.webp"]);
+  });
+
+  it("reads the place and its pin from a Google Maps link", async () => {
+    const link = "https://www.google.com/maps/place/Mercado+San+Juan+de+Dios/@20.6763807,-103.3490013,16z/data=!4m10!1m2!2m1!1sMercado+San+Juan+de+Dios+Guadalajara!3m6!1s0x8428b1f227f4e20d:0xea4a7076ec891660!8m2!3d20.6763807!4d-103.3402466";
+    expect(await previewActivity(link, "<title>Google Maps</title>")).toMatchObject({ name: "Mercado San Juan de Dios", latitude: 20.6763807, longitude: -103.3402466 });
+  });
+
+  it("reads name and address from a Google Maps share link behind the consent page", async () => {
+    const target = "https://maps.google.com/?q=Mercado+San+Juan+de+Dios,+Calz.+Independencia+Sur+40A,+44100+Guadalajara,+Jal.&ftid=0x8428b1f227f4e20d:0xea4a7076ec891660";
+    const link = `https://consent.google.com/m?continue=${encodeURIComponent(target)}&gl=DE`;
+    expect(await previewActivity(link, "<title>Bevor Sie zu Google Maps weitergehen</title>")).toMatchObject({ url: target, name: "Mercado San Juan de Dios", address: "Calz. Independencia Sur 40A, 44100 Guadalajara, Jal.", latitude: null });
+  });
+
+  it("reads the place from an Apple Maps link", async () => {
+    const link = "https://maps.apple.com/place?coordinate=20.6743%2C-103.3394&name=Mercado%20San%20Juan%20de%20Dios";
+    expect(await previewActivity(link)).toMatchObject({ name: "Mercado San Juan de Dios", latitude: 20.6743, longitude: -103.3394 });
   });
 });

@@ -218,14 +218,28 @@ struct StayEditorView: View {
         var form = form
         let address = form.address.trimmingCharacters(in: .whitespacesAndNewlines)
         let lookUpAddress = !address.isEmpty && (address != initialAddress || form.latitude == nil)
+        var located = !lookUpAddress
         if lookUpAddress || form.countryCode == nil,
-           let place = await StayGeocoder.place(address: lookUpAddress ? address : nil, latitude: form.latitude, longitude: form.longitude) {
+           let place = await StayGeocoder.place(address: lookUpAddress ? address : nil, latitude: form.latitude, longitude: form.longitude),
+           !lookUpAddress || PlaceSearch.place(postalCode: place.postalCode, city: place.city, fits: address) {
             if lookUpAddress {
                 form.latitude = place.latitude ?? form.latitude
                 form.longitude = place.longitude ?? form.longitude
+                located = true
             }
             form.city = form.city ?? place.city
             form.countryCode = place.countryCode ?? form.countryCode
+        }
+        if !located, address.contains(#/\b\d{5}\b/#) {
+            let name = form.name.trimmingCharacters(in: .whitespaces)
+            for query in [name, address] where !query.isEmpty {
+                guard let match = await PlaceSearch.first(query, near: nil), match.fits(address) else { continue }
+                form.latitude = match.latitude
+                form.longitude = match.longitude
+                form.city = form.city ?? match.city
+                form.countryCode = match.countryCode ?? form.countryCode
+                break
+            }
         }
         let draft = StayDraft(
             name: form.name.trimmingCharacters(in: .whitespaces),

@@ -132,6 +132,7 @@ struct ActivityPreview: Decodable {
     var latitude: Double?
     var longitude: Double?
     var imageUrl: String?
+    var imageUrls: [String]?
     var date: String?
     var startTime: String?
     var durationMinutes: Int?
