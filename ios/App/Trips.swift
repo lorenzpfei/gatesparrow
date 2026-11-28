@@ -9,8 +9,11 @@ struct Trip: Decodable, Identifiable, Hashable {
     var auto: Bool
     var excludedFlightIds: [Int]?
     var excludedStayIds: [Int]?
+    var emoji: String?
+    var hasImage: Bool?
 
     var displayName: String { name ?? String(localized: "trip.untitled") }
+    var imageKey: String { "trip_\(id)" }
     var start: Date? { StayDay.date(startDate) }
     var end: Date? { StayDay.date(endDate) }
 
@@ -26,6 +29,9 @@ struct TripDraft: Encodable {
     var endDate: String
     var excludedFlightIds: [Int]
     var excludedStayIds: [Int]
+    var emoji: String?
+    var imageBase64: String?
+    var removeImage: Bool
 }
 
 struct OpeningHours: Codable, Hashable {
@@ -213,6 +219,13 @@ struct TimelineItem: Identifiable {
     let timeZone: TimeZone
     let startPlace: Place?
     let endPlace: Place?
+
+    var blocksTime: Bool {
+        switch entry {
+        case .checkIn, .checkOut: false
+        case .flight, .activity: true
+        }
+    }
 }
 
 struct GapTarget: Identifiable, Hashable {
@@ -228,7 +241,7 @@ struct GapTarget: Identifiable, Hashable {
 }
 
 enum GapLead {
-    case free, departure, checkOut
+    case free, departure
 }
 
 enum TimelineRow: Identifiable {
@@ -287,6 +300,8 @@ struct TripTimeline {
         let sleep = { (day: String) in contents.stays.first { $0.checkIn <= day && day < $0.checkOut }.flatMap { Place($0.coordinate) } }
         let at = { (day: String, time: String) in TripClock.moment(day, time, in: zone) ?? now }
 
+        let firstBlockingDay = items.first(where: \.blocksTime)?.day
+        let lastBlockingDay = items.last(where: \.blocksTime)?.day
         var rows: [TimelineRow] = []
         var legs: [TravelLeg] = []
         if today < trip.startDate, let start = StayDay.date(trip.startDate), let todayDate = StayDay.date(today) {
@@ -295,39 +310,43 @@ struct TripTimeline {
         for day in days {
             var dayRows: [TimelineRow] = [.header(day: day, isToday: day == today)]
             let dayItems = items.filter { $0.day == day }
-            if dayItems.isEmpty {
+            if !dayItems.contains(where: \.blocksTime) {
+                dayRows += dayItems.map { .item($0, muted: $0.end < now) }
                 let target = GapTarget(day: day, from: at(day, "09:00"), to: at(day, "21:00"), before: wakeUp(day) ?? sleep(day), after: sleep(day) ?? wakeUp(day), timeZone: zone)
                 dayRows.append(.freeDay(day: day, target: target))
             } else {
-                let first = dayItems[0]
-                if TripClock.hour(first.start, in: zone) >= 11, day != items.first?.day {
-                    let target = GapTarget(day: day, from: at(day, "09:00"), to: first.start, before: wakeUp(day), after: first.startPlace, timeZone: zone)
-                    dayRows.append(.morning(day: day, until: first.start, target: target))
-                }
-                var cursor = first.end
-                var previous = first
-                dayRows.append(.item(first, muted: first.end < now))
-                for item in dayItems.dropFirst() {
-                    let delta = item.start.timeIntervalSince(cursor)
-                    let leg = previous.endPlace.flatMap { from in item.startPlace.map { TravelLeg(from: from, to: $0) } }
-                    if let leg { legs.append(leg) }
-                    let estimate = leg.flatMap(travel)
-                    if delta >= 30 * 60 {
-                        let target = GapTarget(day: day, from: cursor, to: item.start, before: previous.endPlace, after: item.startPlace, timeZone: zone)
-                        dayRows.append(.gap(id: "gap-\(item.id)", day: day, from: cursor, to: item.start, lead: Self.lead(item), remaining: false, travel: estimate, target: target))
-                    } else if delta <= -60 {
-                        dayRows.append(.overlap(id: "overlap-\(item.id)", day: day, seconds: min(-delta, item.end.timeIntervalSince(item.start))))
-                    } else if let estimate, estimate.seconds > max(delta, 0) + 60 {
-                        dayRows.append(.tight(id: "tight-\(item.id)", day: day, available: max(delta, 0), travel: estimate))
+                var cursor: Date?
+                var previous: TimelineItem?
+                for item in dayItems {
+                    guard item.blocksTime else {
+                        dayRows.append(.item(item, muted: item.end < now))
+                        continue
+                    }
+                    if let cursor, let previous {
+                        let delta = item.start.timeIntervalSince(cursor)
+                        let leg = previous.endPlace.flatMap { from in item.startPlace.map { TravelLeg(from: from, to: $0) } }
+                        if let leg { legs.append(leg) }
+                        let estimate = leg.flatMap(travel)
+                        if delta >= 30 * 60 {
+                            let target = GapTarget(day: day, from: cursor, to: item.start, before: previous.endPlace, after: item.startPlace, timeZone: zone)
+                            dayRows.append(.gap(id: "gap-\(item.id)", day: day, from: cursor, to: item.start, lead: Self.lead(item), remaining: false, travel: estimate, target: target))
+                        } else if delta <= -60 {
+                            dayRows.append(.overlap(id: "overlap-\(item.id)", day: day, seconds: min(-delta, item.end.timeIntervalSince(item.start))))
+                        } else if let estimate, estimate.seconds > max(delta, 0) + 60 {
+                            dayRows.append(.tight(id: "tight-\(item.id)", day: day, available: max(delta, 0), travel: estimate))
+                        }
+                    } else if TripClock.hour(item.start, in: zone) >= 11, day != firstBlockingDay {
+                        let target = GapTarget(day: day, from: at(day, "09:00"), to: item.start, before: wakeUp(day), after: item.startPlace, timeZone: zone)
+                        dayRows.append(.morning(day: day, until: item.start, target: target))
                     }
                     dayRows.append(.item(item, muted: item.end < now))
-                    if item.end >= cursor {
+                    if cursor.map({ item.end >= $0 }) ?? true {
                         cursor = item.end
                         previous = item
                     }
                 }
-                if TripClock.day(cursor, in: zone) == day, TripClock.hour(cursor, in: zone) < 21, day != items.last?.day {
-                    let target = GapTarget(day: day, from: cursor, to: max(cursor, at(day, "22:00")), before: previous.endPlace, after: sleep(day), timeZone: zone)
+                if let cursor, TripClock.day(cursor, in: zone) == day, TripClock.hour(cursor, in: zone) < 21, day != lastBlockingDay {
+                    let target = GapTarget(day: day, from: cursor, to: max(cursor, at(day, "22:00")), before: previous?.endPlace, after: sleep(day), timeZone: zone)
                     dayRows.append(.evening(day: day, from: cursor, target: target))
                 }
             }
@@ -345,7 +364,6 @@ struct TripTimeline {
     private static func lead(_ item: TimelineItem) -> GapLead {
         switch item.entry {
         case .flight: .departure
-        case .checkOut: .checkOut
         default: .free
         }
     }

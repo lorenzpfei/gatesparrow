@@ -177,7 +177,11 @@ final class FlightStore {
         let flightIds = flights.map(\.id) + pastFlights.map(\.id).filter { APIClient.cachedAt("flights/\($0)") == nil }
         let stays = self.stays
         let activities = self.activities
+        let trips = self.trips
         caching = Task {
+            for trip in trips where trip.hasImage == true && !Task.isCancelled {
+                _ = await ImageCache.shared.load(trip.imageKey) { try await client.tripImage(id: trip.id) }
+            }
             for activity in activities where activity.hasImage && !Task.isCancelled {
                 _ = await ImageCache.shared.load(activity.imageKey) { try await client.activityImage(id: activity.id) }
             }

@@ -156,6 +156,10 @@ struct APIClient {
         _ = try await send("DELETE", "trips/\(id)")
     }
 
+    func tripImage(id: Int) async throws -> Data {
+        try await send("GET", "trips/\(id)/image").0
+    }
+
     func activities() async throws -> [TripActivity] {
         try await get("activities")
     }

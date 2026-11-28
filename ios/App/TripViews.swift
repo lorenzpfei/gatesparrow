@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 struct TripTab: View {
@@ -81,9 +82,7 @@ private struct TripRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            thumbnail
-                .frame(width: 56, height: 56)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            TripCover(trip: contents.trip, fallbackCode: contents.flights.first?.presentation?.attributes.destinationIata)
             VStack(alignment: .leading, spacing: 3) {
                 Text(contents.trip.displayName).font(.headline).lineLimit(2)
                 Text(verbatim: contents.trip.range).font(.subheadline).foregroundStyle(Palette.inkSecondary)
@@ -94,24 +93,34 @@ private struct TripRow: View {
         }
         .padding(.vertical, 4)
     }
+}
 
-    @ViewBuilder
-    private var thumbnail: some View {
-        if let stay = contents.stays.first(where: \.hasImage) {
-            StayImage(stay: stay)
-        } else if let activity = (contents.activities + contents.ideas).first(where: \.hasImage) {
-            ActivityImage(activity: activity)
-        } else {
-            Rectangle()
-                .fill(Palette.accentSoft)
-                .overlay {
-                    if let code = contents.flights.first?.presentation?.attributes.destinationIata {
-                        Text(verbatim: code).font(.system(.subheadline, design: .rounded).weight(.bold)).foregroundStyle(Palette.inkSecondary)
-                    } else {
-                        Image(systemName: "suitcase").foregroundStyle(Palette.inkSecondary)
+struct TripCover: View {
+    let trip: Trip
+    var fallbackCode: String?
+    var size: CGFloat = 56
+
+    var body: some View {
+        Group {
+            if trip.hasImage == true {
+                CachedImage(key: trip.imageKey, isAvailable: true, symbol: "suitcase") { try await $0.tripImage(id: trip.id) }
+            } else {
+                Rectangle()
+                    .fill(Palette.accentSoft)
+                    .overlay {
+                        if let emoji = trip.emoji {
+                            Text(verbatim: emoji).font(.system(size: size * 0.5))
+                        } else if let fallbackCode {
+                            Text(verbatim: fallbackCode).font(.system(size: size * 0.26, weight: .bold, design: .rounded)).foregroundStyle(Palette.inkSecondary)
+                        } else {
+                            Image(systemName: "suitcase").foregroundStyle(Palette.inkSecondary)
+                        }
                     }
-                }
+            }
         }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.18, style: .continuous))
+        .accessibilityHidden(true)
     }
 }
 
@@ -124,6 +133,10 @@ struct TripEditorView: View {
     @State private var end: Date
     @State private var excludedFlights: Set<Int>
     @State private var excludedStays: Set<Int>
+    @State private var emoji: String
+    @State private var photoItem: PhotosPickerItem?
+    @State private var pickedImage: Data?
+    @State private var removeImage = false
     @State private var isSaving = false
     @State private var isConfirmingDelete = false
     @State private var errorMessage: String?
@@ -137,6 +150,11 @@ struct TripEditorView: View {
         _end = State(initialValue: existing?.end ?? Calendar.current.date(byAdding: .day, value: 3, to: today) ?? today)
         _excludedFlights = State(initialValue: Set(existing?.excludedFlightIds ?? []))
         _excludedStays = State(initialValue: Set(existing?.excludedStayIds ?? []))
+        _emoji = State(initialValue: existing?.emoji ?? "")
+    }
+
+    private var hasImage: Bool {
+        pickedImage != nil || (existing?.hasImage == true && !removeImage)
     }
 
     private var preview: TripContents {
@@ -147,6 +165,33 @@ struct TripEditorView: View {
         Form {
             Section {
                 TextField("trip.name_placeholder", text: $name)
+            }
+            Section {
+                HStack(spacing: 14) {
+                    coverPreview
+                        .frame(width: 64, height: 64)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 10) {
+                        PhotosPicker(selection: $photoItem, matching: .images) {
+                            Label("trip.choose_photo", systemImage: "photo")
+                        }
+                        if hasImage {
+                            Button("trip.remove_photo", systemImage: "trash", role: .destructive) {
+                                pickedImage = nil
+                                photoItem = nil
+                                removeImage = true
+                            }
+                        }
+                    }
+                }
+                TextField("trip.emoji_placeholder", text: $emoji)
+                    .onChange(of: emoji) { _, value in
+                        if value.count > 1 { emoji = String(value.suffix(1)) }
+                    }
+            } header: {
+                Text("trip.cover")
+            } footer: {
+                Text("trip.cover_footer")
             }
             Section {
                 DatePicker("trip.start", selection: $start, displayedComponents: .date)
@@ -202,6 +247,11 @@ struct TripEditorView: View {
         .onChange(of: start) { _, value in
             if end < value { end = value }
         }
+        .task(id: photoItem) {
+            guard let photoItem, let data = try? await photoItem.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
+            pickedImage = StayPhoto.uploadJPEG(image)
+            removeImage = false
+        }
         .confirmationDialog("trip.delete.confirm", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
             Button("action.delete", role: .destructive) {
                 guard let existing else { return }
@@ -210,6 +260,25 @@ struct TripEditorView: View {
                     onDone()
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var coverPreview: some View {
+        if let pickedImage, let image = UIImage(data: pickedImage) {
+            Image(uiImage: image).resizable().scaledToFill()
+        } else if let existing, hasImage {
+            TripCover(trip: existing, size: 64)
+        } else {
+            Rectangle()
+                .fill(Palette.accentSoft)
+                .overlay {
+                    if emoji.isEmpty {
+                        Image(systemName: "suitcase").foregroundStyle(Palette.inkSecondary)
+                    } else {
+                        Text(verbatim: emoji).font(.system(size: 32))
+                    }
+                }
         }
     }
 
@@ -239,11 +308,15 @@ struct TripEditorView: View {
             startDate: StayDay.string(start),
             endDate: StayDay.string(end),
             excludedFlightIds: contents.flights.map(\.id).filter(excludedFlights.contains),
-            excludedStayIds: contents.stays.map(\.id).filter(excludedStays.contains)
+            excludedStayIds: contents.stays.map(\.id).filter(excludedStays.contains),
+            emoji: emoji.trimmingCharacters(in: .whitespaces).nilIfEmpty,
+            imageBase64: pickedImage?.base64EncodedString(),
+            removeImage: removeImage
         )
         do {
             if let existing {
                 _ = try await client.updateTrip(id: existing.id, draft)
+                if pickedImage != nil || removeImage { ImageCache.shared.forget(existing.imageKey) }
             } else {
                 _ = try await client.addTrip(draft)
             }
@@ -408,8 +481,6 @@ struct TripTimelineView: View {
         case (.free, true): Text("timeline.free_remaining \(duration)")
         case (.departure, false): Text("timeline.until_departure \(duration)")
         case (.departure, true): Text("timeline.until_departure_remaining \(duration)")
-        case (.checkOut, false): Text("timeline.until_check_out \(duration)")
-        case (.checkOut, true): Text("timeline.until_check_out_remaining \(duration)")
         }
     }
 

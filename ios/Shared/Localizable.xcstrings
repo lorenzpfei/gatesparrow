@@ -5327,40 +5327,6 @@
         }
       }
     },
-    "timeline.until_check_out %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ until check-out"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ bis Check-out"
-          }
-        }
-      }
-    },
-    "timeline.until_check_out_remaining %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ left until check-out"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Noch %@ bis Check-out"
-          }
-        }
-      }
-    },
     "timeline.until_departure %@": {
       "extractionState": "manual",
       "localizations": {
@@ -5453,6 +5419,23 @@
         }
       }
     },
+    "trip.choose_photo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose photo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foto wählen"
+          }
+        }
+      }
+    },
     "trip.contains": {
       "extractionState": "manual",
       "localizations": {
@@ -5483,6 +5466,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Entferne den Haken, um einen Flug oder eine Unterkunft aus der Reise zu nehmen."
+          }
+        }
+      }
+    },
+    "trip.cover": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cover"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titelbild"
+          }
+        }
+      }
+    },
+    "trip.cover_footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick a photo or an emoji for the trip. Without either, the list shows the destination airport."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle ein Foto oder ein Emoji für die Reise. Ohne beides zeigt die Liste den Zielflughafen."
           }
         }
       }
@@ -5534,6 +5551,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reise bearbeiten"
+          }
+        }
+      }
+    },
+    "trip.emoji_placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emoji"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emoji"
           }
         }
       }
@@ -5660,6 +5694,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Flüge und Unterkünfte in diesem Zeitraum gehören automatisch zur Reise."
+          }
+        }
+      }
+    },
+    "trip.remove_photo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove photo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foto entfernen"
           }
         }
       }
