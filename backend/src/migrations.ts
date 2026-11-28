@@ -215,4 +215,11 @@ create table activities (
 create index activities_trip_idx on activities (trip_id);
 `,
   },
+  {
+    name: "014_trip_exclusions",
+    sql: `
+alter table trips add column excluded_flight_ids integer[] not null default '{}';
+alter table trips add column excluded_stay_ids integer[] not null default '{}';
+`,
+  },
 ];

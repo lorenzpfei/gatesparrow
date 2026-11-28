@@ -137,7 +137,7 @@ export async function previewActivity(link: string): Promise<ActivityPreview> {
   return { url: meta(html, "og:url") ?? last, ...parseActivityPage(html) };
 }
 
-type TripRow = { id: number; name: string | null; start_date: Date; end_date: Date; auto: boolean };
+type TripRow = { id: number; name: string | null; start_date: Date; end_date: Date; auto: boolean; excluded_flight_ids: number[]; excluded_stay_ids: number[] };
 
 type ActivityRow = {
   id: number;
@@ -160,7 +160,15 @@ type ActivityRow = {
 
 const day = (date: Date) => date.toISOString().slice(0, 10);
 
-const presentTrip = (row: TripRow) => ({ id: row.id, name: row.name, startDate: day(row.start_date), endDate: day(row.end_date), auto: row.auto });
+const presentTrip = (row: TripRow) => ({
+  id: row.id,
+  name: row.name,
+  startDate: day(row.start_date),
+  endDate: day(row.end_date),
+  auto: row.auto,
+  excludedFlightIds: row.excluded_flight_ids,
+  excludedStayIds: row.excluded_stay_ids,
+});
 
 const presentActivity = (row: ActivityRow) => ({
   id: row.id,
@@ -215,7 +223,7 @@ async function syncTrips(sql: Sql): Promise<void> {
   });
 }
 
-type TripBody = { name: string; startDate: string; endDate: string };
+type TripBody = { name: string; startDate: string; endDate: string; excludedFlightIds?: number[]; excludedStayIds?: number[] };
 
 type ActivityBody = {
   tripId: number;
@@ -247,6 +255,8 @@ const tripBody = {
     name: { type: "string", minLength: 1, maxLength: 200 },
     startDate: { type: "string", format: "date" },
     endDate: { type: "string", format: "date" },
+    excludedFlightIds: { type: "array", maxItems: 500, items: { type: "integer" } },
+    excludedStayIds: { type: "array", maxItems: 500, items: { type: "integer" } },
   },
 } as const;
 const activityBody = {
@@ -285,7 +295,7 @@ const activityBody = {
 } as const;
 
 export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
-  const tripColumns = sql`id, name, start_date, end_date, auto`;
+  const tripColumns = sql`id, name, start_date, end_date, auto, excluded_flight_ids, excluded_stay_ids`;
 
   app.get("/trips", async () => {
     await syncTrips(sql);
@@ -297,7 +307,8 @@ export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
     const b = request.body;
     if (b.endDate < b.startDate) return reply.code(422).send({ error: "end_before_start" });
     const [row] = await sql<TripRow[]>`
-      insert into trips (name, start_date, end_date, auto) values (${b.name.trim()}, ${b.startDate}, ${b.endDate}, false)
+      insert into trips (name, start_date, end_date, auto, excluded_flight_ids, excluded_stay_ids)
+      values (${b.name.trim()}, ${b.startDate}, ${b.endDate}, false, ${b.excludedFlightIds ?? []}, ${b.excludedStayIds ?? []})
       returning ${tripColumns}`;
     return reply.code(201).send(presentTrip(row!));
   });
@@ -306,7 +317,8 @@ export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
     const b = request.body;
     if (b.endDate < b.startDate) return reply.code(422).send({ error: "end_before_start" });
     const [row] = await sql<TripRow[]>`
-      update trips set name = ${b.name.trim()}, start_date = ${b.startDate}, end_date = ${b.endDate}, auto = false
+      update trips set name = ${b.name.trim()}, start_date = ${b.startDate}, end_date = ${b.endDate}, auto = false,
+        excluded_flight_ids = ${b.excludedFlightIds ?? []}, excluded_stay_ids = ${b.excludedStayIds ?? []}
       where id = ${request.params.id} and deleted_at is null
       returning ${tripColumns}`;
     if (!row) return reply.code(404).send({ error: "not_found" });
