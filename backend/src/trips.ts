@@ -1,0 +1,380 @@
+import type { FastifyInstance } from "fastify";
+import type { Sql } from "./db.ts";
+import { clusterTrips, planTrips, type StoredTrip, type TripItem } from "./domain/trips.ts";
+import { decodeEntities, downloadImage, fetchFollowing, jsonLdObjects, meta, number, text, type JsonLd } from "./stays.ts";
+
+export type OpeningHours = { days: number[]; opens: string; closes: string };
+
+export type ActivityPreview = {
+  url: string;
+  name: string | null;
+  address: string | null;
+  city: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  imageUrl: string | null;
+  date: string | null;
+  startTime: string | null;
+  durationMinutes: number | null;
+  openingHours: OpeningHours[];
+};
+
+const DAYS: Record<string, number> = { mo: 1, tu: 2, we: 3, th: 4, fr: 5, sa: 6, su: 7 };
+const dayNumber = (value: string): number | null => DAYS[value.replace(/^https?:\/\/schema\.org\//i, "").slice(0, 2).toLowerCase()] ?? null;
+
+const clock = (value: unknown): string | null => {
+  const match = typeof value === "string" ? value.trim().match(/^(\d{1,2}):(\d{2})/) : null;
+  return match && Number(match[1]) <= 24 ? `${match[1]!.padStart(2, "0")}:${match[2]}` : null;
+};
+
+const dayRange = (from: number, to: number): number[] => {
+  const days = [from];
+  for (let day = from; day !== to; ) {
+    day = (day % 7) + 1;
+    days.push(day);
+  }
+  return days;
+};
+
+const parseDays = (expression: string): number[] =>
+  expression.split(",").flatMap((part) => {
+    const [from, to] = part.split("-").map((day) => dayNumber(day.trim()));
+    if (from == null) return [];
+    return to == null ? [from] : dayRange(from, to);
+  });
+
+const mergeHours = (hours: OpeningHours[]): OpeningHours[] => {
+  const merged = new Map<string, OpeningHours>();
+  for (const entry of hours) {
+    const key = `${entry.opens}-${entry.closes}`;
+    const existing = merged.get(key);
+    merged.set(key, { ...entry, days: [...new Set([...(existing?.days ?? []), ...entry.days])].sort() });
+  }
+  return [...merged.values()].sort((a, b) => a.days[0]! - b.days[0]! || a.opens.localeCompare(b.opens));
+};
+
+export function parseOpeningHours(place: JsonLd): OpeningHours[] {
+  const specs = [place.openingHoursSpecification].flat().filter((spec): spec is JsonLd => typeof spec === "object" && spec !== null);
+  const fromSpecs = specs.flatMap((spec) => {
+    const days = [spec.dayOfWeek].flat().flatMap((day) => (typeof day === "string" ? [dayNumber(day)] : [])).filter((day): day is number => day != null);
+    const opens = clock(spec.opens);
+    const closes = clock(spec.closes);
+    return days.length && opens && closes ? [{ days, opens, closes }] : [];
+  });
+  if (fromSpecs.length) return mergeHours(fromSpecs);
+  const lines = [place.openingHours].flat().flatMap((line) => (typeof line === "string" ? line.split(/[;\n]/) : []));
+  return mergeHours(
+    lines.flatMap((line) => {
+      const match = line.trim().match(/^([A-Za-z]{2}(?:\s*[-,]\s*[A-Za-z]{2})*)\s+(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})$/);
+      if (!match) return [];
+      const days = parseDays(match[1]!);
+      return days.length ? [{ days, opens: clock(match[2])!, closes: clock(match[3])! }] : [];
+    }),
+  );
+}
+
+const isoMinutes = (value: unknown): number | null => {
+  const match = typeof value === "string" ? value.match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/) : null;
+  if (!match) return null;
+  const minutes = Number(match[1] ?? 0) * 1440 + Number(match[2] ?? 0) * 60 + Number(match[3] ?? 0);
+  return minutes > 0 ? minutes : null;
+};
+
+const GENERIC_TITLE = /^(home|homepage|start|startseite|in[ií]cio|inicio|accueil|welcome|willkommen)$/i;
+
+const types = (item: JsonLd): string[] => [item["@type"]].flat().filter((type): type is string => typeof type === "string");
+const IGNORED = new Set(["WebSite", "WebPage", "BreadcrumbList", "ImageObject", "Person", "SearchAction", "ListItem", "Offer", "AggregateRating", "Review"]);
+
+const imageOf = (value: unknown): string | null => {
+  const first = Array.isArray(value) ? value[0] : value;
+  return text(first) ?? (typeof first === "object" && first !== null ? text((first as JsonLd).url) : null);
+};
+
+const addressOf = (value: unknown): { address: string | null; city: string | null } => {
+  if (typeof value === "string") return { address: text(value), city: null };
+  const address = (value ?? {}) as JsonLd;
+  const street = text(address.streetAddress);
+  const locality = text(address.addressLocality);
+  const country = text(address.addressCountry) ?? text((address.addressCountry as JsonLd | undefined)?.name);
+  const line = [street, [text(address.postalCode), locality].filter(Boolean).join(" "), country].filter(Boolean).join(", ");
+  return { address: street ? line : null, city: locality };
+};
+
+export function parseActivityPage(html: string): Omit<ActivityPreview, "url"> {
+  const candidates = jsonLdObjects(html).filter((item) => text(item.name) && !types(item).some((type) => IGNORED.has(type)));
+  const place =
+    candidates.find((item) => item.startDate || item.openingHoursSpecification || item.openingHours) ??
+    candidates.find((item) => item.address || item.geo || item.location);
+  const location = typeof place?.location === "object" && place.location !== null ? (place.location as JsonLd) : null;
+  const { address, city } = addressOf(place?.address ?? location?.address);
+  const geo = (place?.geo ?? location?.geo ?? {}) as JsonLd;
+  const start = text(place?.startDate);
+  const end = text(place?.endDate);
+  const hasTime = (value: string | null) => !!value && /T\d{2}:\d{2}/.test(value);
+  const eventMinutes = start && end && hasTime(start) && hasTime(end) ? Math.round((Date.parse(end) - Date.parse(start)) / 60_000) : null;
+  const title = html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1];
+  return {
+    name: text(place?.name) ?? [meta(html, "og:title"), meta(html, "og:site_name"), title ? decodeEntities(title).trim() : null].find((name) => name && !GENERIC_TITLE.test(name)) ?? null,
+    address,
+    city,
+    latitude: number(geo.latitude),
+    longitude: number(geo.longitude),
+    imageUrl: meta(html, "og:image") ?? imageOf(place?.image),
+    date: start && /^\d{4}-\d{2}-\d{2}/.test(start) ? start.slice(0, 10) : null,
+    startTime: start && hasTime(start) ? clock(start.slice(11)) : null,
+    durationMinutes: isoMinutes(place?.duration) ?? isoMinutes(place?.timeRequired) ?? (eventMinutes && eventMinutes > 0 && eventMinutes <= 1440 ? eventMinutes : null),
+    openingHours: place ? parseOpeningHours(place) : [],
+  };
+}
+
+export async function previewActivity(link: string): Promise<ActivityPreview> {
+  const start = new URL(link);
+  const { hops, html } = await fetchFollowing(start).catch(() => ({ hops: [start], html: null }));
+  const last = hops.at(-1)!.toString();
+  if (!html) {
+    return { url: last, name: null, address: null, city: null, latitude: null, longitude: null, imageUrl: null, date: null, startTime: null, durationMinutes: null, openingHours: [] };
+  }
+  return { url: meta(html, "og:url") ?? last, ...parseActivityPage(html) };
+}
+
+type TripRow = { id: number; name: string | null; start_date: Date; end_date: Date; auto: boolean };
+
+type ActivityRow = {
+  id: number;
+  trip_id: number;
+  name: string;
+  url: string | null;
+  address: string | null;
+  city: string | null;
+  country_code: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  time_zone: string | null;
+  activity_date: Date | null;
+  start_time: string | null;
+  duration_minutes: number;
+  opening_hours: OpeningHours[];
+  notes: string | null;
+  has_image: boolean;
+};
+
+const day = (date: Date) => date.toISOString().slice(0, 10);
+
+const presentTrip = (row: TripRow) => ({ id: row.id, name: row.name, startDate: day(row.start_date), endDate: day(row.end_date), auto: row.auto });
+
+const presentActivity = (row: ActivityRow) => ({
+  id: row.id,
+  tripId: row.trip_id,
+  name: row.name,
+  url: row.url,
+  address: row.address,
+  city: row.city,
+  countryCode: row.country_code,
+  latitude: row.latitude,
+  longitude: row.longitude,
+  timeZone: row.time_zone,
+  date: row.activity_date ? day(row.activity_date) : null,
+  startTime: row.start_time,
+  durationMinutes: row.duration_minutes,
+  openingHours: row.opening_hours,
+  notes: row.notes,
+  hasImage: row.has_image,
+});
+
+const activityColumns = (sql: Sql) =>
+  sql`id, trip_id, name, url, address, city, country_code, latitude, longitude, time_zone, activity_date, start_time, duration_minutes, opening_hours, notes, image is not null as has_image`;
+
+async function syncTrips(sql: Sql): Promise<void> {
+  await sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(7461)`;
+    const flights = await tx<{ flight_date: Date; city: string | null }[]>`
+      select f.flight_date, coalesce(s.normalized->'destination'->>'city', f.schedule->'destination'->>'city') as city
+      from flights f
+      left join lateral (
+        select normalized from flight_snapshots where flight_id = f.id and kind = 'flight' order by fetched_at desc, id desc limit 1
+      ) s on true
+      where not f.replay and f.state <> 'cancelled'`;
+    const stays = await tx<{ check_in: Date; check_out: Date; city: string | null }[]>`select check_in, check_out, city from stays`;
+    const items: TripItem[] = [
+      ...flights.map((f) => ({ kind: "flight" as const, start: day(f.flight_date), end: day(f.flight_date), city: f.city })),
+      ...stays.map((s) => ({ kind: "stay" as const, start: day(s.check_in), end: day(s.check_out), city: s.city })),
+    ];
+    const stored = await tx<(TripRow & { deleted: boolean; has_activities: boolean })[]>`
+      select t.id, t.start_date, t.end_date, t.auto, t.deleted_at is not null as deleted,
+             exists (select 1 from activities a where a.trip_id = t.id) as has_activities
+      from trips t`;
+    const trips: StoredTrip[] = stored.map((t) => ({ id: t.id, start: day(t.start_date), end: day(t.end_date), auto: t.auto, deleted: t.deleted, hasActivities: t.has_activities }));
+    const plan = planTrips(clusterTrips(items), trips);
+    for (const trip of plan.insert) {
+      await tx`insert into trips (name, start_date, end_date, auto) values (${trip.name}, ${trip.start}, ${trip.end}, true)`;
+    }
+    for (const trip of plan.update) {
+      await tx`update trips set start_date = ${trip.start}, end_date = ${trip.end} where id = ${trip.id}`;
+    }
+    if (plan.remove.length) await tx`delete from trips where id in ${tx(plan.remove)}`;
+  });
+}
+
+type TripBody = { name: string; startDate: string; endDate: string };
+
+type ActivityBody = {
+  tripId: number;
+  name: string;
+  url?: string | null;
+  address?: string | null;
+  city?: string | null;
+  countryCode?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  timeZone?: string | null;
+  date?: string | null;
+  startTime?: string | null;
+  durationMinutes: number;
+  openingHours?: OpeningHours[];
+  notes?: string | null;
+  imageUrl?: string | null;
+  imageBase64?: string | null;
+};
+
+const nullableString = { type: ["string", "null"], maxLength: 2000 } as const;
+const nullableNumber = { type: ["number", "null"] } as const;
+const clockPattern = "^\\d{2}:\\d{2}$";
+const idParam = { type: "object", required: ["id"], properties: { id: { type: "integer" } } } as const;
+const tripBody = {
+  type: "object",
+  required: ["name", "startDate", "endDate"],
+  properties: {
+    name: { type: "string", minLength: 1, maxLength: 200 },
+    startDate: { type: "string", format: "date" },
+    endDate: { type: "string", format: "date" },
+  },
+} as const;
+const activityBody = {
+  type: "object",
+  required: ["tripId", "name", "durationMinutes"],
+  properties: {
+    tripId: { type: "integer" },
+    name: { type: "string", minLength: 1, maxLength: 300 },
+    url: nullableString,
+    address: nullableString,
+    city: nullableString,
+    countryCode: { type: ["string", "null"], pattern: "^[A-Za-z]{2}$" },
+    latitude: nullableNumber,
+    longitude: nullableNumber,
+    timeZone: { type: ["string", "null"], maxLength: 64 },
+    date: { type: ["string", "null"], format: "date" },
+    startTime: { type: ["string", "null"], pattern: clockPattern },
+    durationMinutes: { type: "integer", minimum: 5, maximum: 1440 },
+    openingHours: {
+      type: "array",
+      maxItems: 21,
+      items: {
+        type: "object",
+        required: ["days", "opens", "closes"],
+        properties: {
+          days: { type: "array", maxItems: 7, items: { type: "integer", minimum: 1, maximum: 7 } },
+          opens: { type: "string", pattern: clockPattern },
+          closes: { type: "string", pattern: clockPattern },
+        },
+      },
+    },
+    notes: { type: ["string", "null"], maxLength: 5000 },
+    imageUrl: nullableString,
+    imageBase64: { type: ["string", "null"], maxLength: 4_000_000 },
+  },
+} as const;
+
+export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
+  const tripColumns = sql`id, name, start_date, end_date, auto`;
+
+  app.get("/trips", async () => {
+    await syncTrips(sql);
+    const rows = await sql<TripRow[]>`select ${tripColumns} from trips where deleted_at is null order by start_date, id`;
+    return rows.map(presentTrip);
+  });
+
+  app.post<{ Body: TripBody }>("/trips", { schema: { body: tripBody } }, async (request, reply) => {
+    const b = request.body;
+    if (b.endDate < b.startDate) return reply.code(422).send({ error: "end_before_start" });
+    const [row] = await sql<TripRow[]>`
+      insert into trips (name, start_date, end_date, auto) values (${b.name.trim()}, ${b.startDate}, ${b.endDate}, false)
+      returning ${tripColumns}`;
+    return reply.code(201).send(presentTrip(row!));
+  });
+
+  app.patch<{ Params: { id: number }; Body: TripBody }>("/trips/:id", { schema: { params: idParam, body: tripBody } }, async (request, reply) => {
+    const b = request.body;
+    if (b.endDate < b.startDate) return reply.code(422).send({ error: "end_before_start" });
+    const [row] = await sql<TripRow[]>`
+      update trips set name = ${b.name.trim()}, start_date = ${b.startDate}, end_date = ${b.endDate}, auto = false
+      where id = ${request.params.id} and deleted_at is null
+      returning ${tripColumns}`;
+    if (!row) return reply.code(404).send({ error: "not_found" });
+    return presentTrip(row);
+  });
+
+  app.delete<{ Params: { id: number } }>("/trips/:id", { schema: { params: idParam } }, async (request, reply) => {
+    await sql`delete from activities where trip_id = ${request.params.id}`;
+    await sql`update trips set deleted_at = now() where id = ${request.params.id}`;
+    return reply.code(204).send();
+  });
+
+  const image = async (body: ActivityBody) => {
+    if (body.imageBase64) return { data: Buffer.from(body.imageBase64, "base64"), type: "image/jpeg" };
+    return body.imageUrl?.startsWith("https://") ? downloadImage(body.imageUrl) : null;
+  };
+
+  app.post<{ Body: { url: string } }>(
+    "/activities/preview",
+    { schema: { body: { type: "object", required: ["url"], properties: { url: { type: "string", pattern: "^https?://", maxLength: 2000 } } } } },
+    async (request) => previewActivity(request.body.url),
+  );
+
+  app.get("/activities", async () => {
+    const rows = await sql<ActivityRow[]>`
+      select ${activityColumns(sql)} from activities
+      where trip_id in (select id from trips where deleted_at is null)
+      order by activity_date nulls last, start_time nulls last, id`;
+    return rows.map(presentActivity);
+  });
+
+  app.post<{ Body: ActivityBody }>("/activities", { bodyLimit: 6_000_000, schema: { body: activityBody } }, async (request, reply) => {
+    const b = request.body;
+    const [trip] = await sql`select id from trips where id = ${b.tripId} and deleted_at is null`;
+    if (!trip) return reply.code(422).send({ error: "trip_not_found" });
+    const picture = await image(b);
+    const [row] = await sql<ActivityRow[]>`
+      insert into activities (trip_id, name, url, address, city, country_code, latitude, longitude, time_zone, activity_date, start_time, duration_minutes, opening_hours, notes, image, image_type)
+      values (${b.tripId}, ${b.name.trim()}, ${b.url ?? null}, ${b.address?.trim() || null}, ${b.city ?? null}, ${b.countryCode?.toUpperCase() ?? null},
+              ${b.latitude ?? null}, ${b.longitude ?? null}, ${b.timeZone ?? null}, ${b.date ?? null}, ${b.startTime ?? null}, ${b.durationMinutes},
+              ${sql.json(b.openingHours ?? [])}, ${b.notes?.trim() || null}, ${picture?.data ?? null}, ${picture?.type ?? null})
+      returning ${activityColumns(sql)}`;
+    return reply.code(201).send(presentActivity(row!));
+  });
+
+  app.patch<{ Params: { id: number }; Body: ActivityBody }>("/activities/:id", { bodyLimit: 6_000_000, schema: { params: idParam, body: activityBody } }, async (request, reply) => {
+    const b = request.body;
+    const picture = await image(b);
+    const [row] = await sql<ActivityRow[]>`
+      update activities set trip_id = ${b.tripId}, name = ${b.name.trim()}, url = ${b.url ?? null}, address = ${b.address?.trim() || null}, city = ${b.city ?? null},
+        country_code = ${b.countryCode?.toUpperCase() ?? null}, latitude = ${b.latitude ?? null}, longitude = ${b.longitude ?? null}, time_zone = ${b.timeZone ?? null},
+        activity_date = ${b.date ?? null}, start_time = ${b.startTime ?? null}, duration_minutes = ${b.durationMinutes},
+        opening_hours = ${sql.json(b.openingHours ?? [])}, notes = ${b.notes?.trim() || null},
+        image = coalesce(${picture?.data ?? null}, image), image_type = coalesce(${picture?.type ?? null}, image_type)
+      where id = ${request.params.id}
+      returning ${activityColumns(sql)}`;
+    if (!row) return reply.code(404).send({ error: "not_found" });
+    return presentActivity(row);
+  });
+
+  app.delete<{ Params: { id: number } }>("/activities/:id", { schema: { params: idParam } }, async (request, reply) => {
+    await sql`delete from activities where id = ${request.params.id}`;
+    return reply.code(204).send();
+  });
+
+  app.get<{ Params: { id: number } }>("/activities/:id/image", { schema: { params: idParam } }, async (request, reply) => {
+    const [row] = await sql<{ image: Buffer | null; image_type: string | null }[]>`select image, image_type from activities where id = ${request.params.id}`;
+    if (!row?.image) return reply.code(404).send({ error: "not_found" });
+    return reply.header("content-type", row.image_type ?? "image/jpeg").header("cache-control", "private, max-age=86400").send(row.image);
+  });
+}

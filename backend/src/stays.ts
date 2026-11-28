@@ -51,7 +51,7 @@ export function datesFrom(url: URL): { checkIn: string | null; checkOut: string 
   return { checkIn: pick("checkin", "check_in"), checkOut: pick("checkout", "check_out") };
 }
 
-const decodeEntities = (text: string): string =>
+export const decodeEntities = (text: string): string =>
   text
     .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
     .replace(/&#x([0-9a-f]+);/gi, (_, code: string) => String.fromCodePoint(parseInt(code, 16)))
@@ -59,26 +59,36 @@ const decodeEntities = (text: string): string =>
       ({ auml: "ä", ouml: "ö", uuml: "ü", Auml: "Ä", Ouml: "Ö", Uuml: "Ü", szlig: "ß", amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " " })[name] ?? "",
     );
 
-const meta = (html: string, property: string): string | null => {
-  const tag = html.match(new RegExp(`<meta[^>]+property="${property}"[^>]*>`))?.[0];
-  const content = tag?.match(/content="([^"]*)"/)?.[1];
-  return content ? decodeEntities(content).trim() || null : null;
+export const meta = (html: string, property: string): string | null => {
+  for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
+    if (tag.match(/\b(?:property|name)\s*=\s*["']([^"']+)["']/i)?.[1]?.toLowerCase() !== property) continue;
+    const content = tag.match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    const value = content?.[1] ?? content?.[2];
+    if (value) return decodeEntities(value).trim() || null;
+  }
+  return null;
 };
 
-type JsonLd = Record<string, unknown>;
+export type JsonLd = Record<string, unknown>;
 
-const jsonLdObjects = (html: string): JsonLd[] =>
-  [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].flatMap((match) => {
+const objects = (value: unknown): JsonLd[] => {
+  if (Array.isArray(value)) return value.flatMap(objects);
+  if (typeof value !== "object" || value === null) return [];
+  const graph = (value as JsonLd)["@graph"];
+  return graph ? [value as JsonLd, ...objects(graph)] : [value as JsonLd];
+};
+
+export const jsonLdObjects = (html: string): JsonLd[] =>
+  [...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].flatMap((match) => {
     try {
-      const value: unknown = JSON.parse(match[1]!);
-      return (Array.isArray(value) ? value : [value]).filter((item): item is JsonLd => typeof item === "object" && item !== null);
+      return objects(JSON.parse(match[1]!));
     } catch {
       return [];
     }
   });
 
-const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
-const number = (value: unknown): number | null => {
+export const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
+export const number = (value: unknown): number | null => {
   const parsed = typeof value === "string" ? Number(value) : value;
   return typeof parsed === "number" && Number.isFinite(parsed) ? parsed : null;
 };
@@ -104,7 +114,7 @@ export function parseListing(html: string): Pick<StayPreview, "name" | "city" | 
   };
 }
 
-async function fetchFollowing(start: URL): Promise<{ hops: URL[]; html: string | null }> {
+export async function fetchFollowing(start: URL): Promise<{ hops: URL[]; html: string | null }> {
   const hops = [start];
   let current = start;
   for (let i = 0; i <= MAX_REDIRECTS; i++) {
@@ -140,7 +150,7 @@ const nameFromSlug = (url: URL): string | null => {
   return slug ? slug.split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ") : null;
 };
 
-async function downloadImage(url: string): Promise<{ data: Buffer; type: string } | null> {
+export async function downloadImage(url: string): Promise<{ data: Buffer; type: string } | null> {
   try {
     const response = await fetch(url, { headers: { "user-agent": USER_AGENT }, signal: AbortSignal.timeout(TIMEOUT_MS) });
     const type = response.headers.get("content-type") ?? "";

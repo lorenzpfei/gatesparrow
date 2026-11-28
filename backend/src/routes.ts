@@ -9,6 +9,7 @@ import type { Observation } from "./domain/diff.ts";
 import type { FlightState } from "./domain/state.ts";
 import { invalidateSchedule, tick } from "./scheduler.ts";
 import { registerStayRoutes } from "./stays.ts";
+import { registerTripRoutes } from "./trips.ts";
 import { delayMinutes, displayIdent, normalize, type AeroFlight, type FlightSnapshot } from "./domain/snapshot.ts";
 
 const tokenMatches = (header: string | undefined, expected: string | undefined): boolean => {
@@ -387,4 +388,5 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
   });
 
   registerStayRoutes(app, sql);
+  registerTripRoutes(app, sql);
 }

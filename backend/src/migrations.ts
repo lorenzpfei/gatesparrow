@@ -178,4 +178,41 @@ alter table stays add column directions text;
 alter table stays add column check_in_notes text;
 `,
   },
+  {
+    name: "013_trips",
+    sql: `
+create table trips (
+  id bigserial primary key,
+  name text,
+  start_date date not null,
+  end_date date not null,
+  auto boolean not null default false,
+  deleted_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table activities (
+  id bigserial primary key,
+  trip_id bigint not null references trips (id) on delete cascade,
+  name text not null,
+  url text,
+  address text,
+  city text,
+  country_code text,
+  latitude double precision,
+  longitude double precision,
+  time_zone text,
+  activity_date date,
+  start_time text,
+  duration_minutes integer not null default 60,
+  opening_hours jsonb not null default '[]',
+  notes text,
+  image bytea,
+  image_type text,
+  created_at timestamptz not null default now()
+);
+
+create index activities_trip_idx on activities (trip_id);
+`,
+  },
 ];
