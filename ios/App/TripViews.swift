@@ -546,7 +546,7 @@ private struct ItemRow: View {
         }
     }
 
-    private func activitySubtitle(_ activity: Activity) -> String {
+    private func activitySubtitle(_ activity: TripActivity) -> String {
         [activity.city, TripClock.duration(TimeInterval(activity.durationMinutes * 60))].compactMap { $0 }.joined(separator: " · ")
     }
 }

@@ -156,7 +156,7 @@ struct APIClient {
         _ = try await send("DELETE", "trips/\(id)")
     }
 
-    func activities() async throws -> [Activity] {
+    func activities() async throws -> [TripActivity] {
         try await get("activities")
     }
 
@@ -164,12 +164,12 @@ struct APIClient {
         try Self.decoder.decode(ActivityPreview.self, from: await send("POST", "activities/preview", body: ["url": url]).0)
     }
 
-    func addActivity(_ draft: ActivityDraft) async throws -> Activity {
-        try Self.decoder.decode(Activity.self, from: await send("POST", "activities", body: draft).0)
+    func addActivity(_ draft: ActivityDraft) async throws -> TripActivity {
+        try Self.decoder.decode(TripActivity.self, from: await send("POST", "activities", body: draft).0)
     }
 
-    func updateActivity(id: Int, _ draft: ActivityDraft) async throws -> Activity {
-        try Self.decoder.decode(Activity.self, from: await send("PATCH", "activities/\(id)", body: draft).0)
+    func updateActivity(id: Int, _ draft: ActivityDraft) async throws -> TripActivity {
+        try Self.decoder.decode(TripActivity.self, from: await send("PATCH", "activities/\(id)", body: draft).0)
     }
 
     func deleteActivity(id: Int) async throws {

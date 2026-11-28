@@ -9,7 +9,7 @@ final class FlightStore {
     private(set) var pastFlights: [Flight] = []
     private(set) var stays: [Stay] = []
     private(set) var trips: [Trip] = []
-    private(set) var activities: [Activity] = []
+    private(set) var activities: [TripActivity] = []
     var pendingStayLink: PendingStayLink?
     private(set) var hasLoaded = false
     private(set) var hasLoadedPast = false
@@ -125,7 +125,7 @@ final class FlightStore {
         }
     }
 
-    func delete(_ activity: Activity) async {
+    func delete(_ activity: TripActivity) async {
         do {
             try await client?.deleteActivity(id: activity.id)
             activities.removeAll { $0.id == activity.id }

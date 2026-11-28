@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ActivityImage: View {
-    let activity: Activity
+    let activity: TripActivity
 
     var body: some View {
         CachedImage(key: activity.imageKey, isAvailable: activity.hasImage) { try await $0.activityImage(id: activity.id) }
@@ -35,7 +35,7 @@ struct ActivityForm {
         startTime = StayDay.time(time ?? "10:00") ?? .now
     }
 
-    init(activity: Activity, trip: Trip) {
+    init(activity: TripActivity, trip: Trip) {
         self.init(trip: trip, day: activity.date, time: activity.startTime, scheduled: !activity.isIdea)
         name = activity.name
         url = activity.url
@@ -173,7 +173,7 @@ struct AddActivityView: View {
 
 struct ActivityEditorView: View {
     let trip: Trip
-    let existing: Activity?
+    let existing: TripActivity?
     let onDone: () -> Void
     @Environment(FlightStore.self) private var store
     @State private var form: ActivityForm
@@ -183,7 +183,7 @@ struct ActivityEditorView: View {
 
     private static let durations = [15, 30, 45, 60, 75, 90, 120, 150, 180, 240, 300, 360, 480, 600]
 
-    init(form: ActivityForm, trip: Trip, existing: Activity?, onDone: @escaping () -> Void) {
+    init(form: ActivityForm, trip: Trip, existing: TripActivity?, onDone: @escaping () -> Void) {
         self.trip = trip
         self.existing = existing
         self.onDone = onDone
@@ -357,7 +357,7 @@ struct ActivityDetailView: View {
     @State private var editing: EditingForm?
     @State private var isConfirmingDelete = false
 
-    private var activity: Activity? { store.activities.first { $0.id == activityId } }
+    private var activity: TripActivity? { store.activities.first { $0.id == activityId } }
     private var trip: Trip? { activity.flatMap { activity in store.trips.first { $0.id == activity.tripId } } }
 
     var body: some View {
@@ -453,7 +453,7 @@ struct ActivityDetailView: View {
         }
     }
 
-    private func endTime(_ activity: Activity) -> String? {
+    private func endTime(_ activity: TripActivity) -> String? {
         guard let start = StayDay.time(activity.startTime) else { return nil }
         return StayDay.timeString(start.addingTimeInterval(TimeInterval(activity.durationMinutes * 60)))
     }
@@ -465,7 +465,7 @@ private struct EditingForm: Identifiable {
 }
 
 private struct ActivityRow: View {
-    let activity: Activity
+    let activity: TripActivity
 
     var body: some View {
         HStack(spacing: 12) {
@@ -532,14 +532,14 @@ struct IdeasView: View {
 struct IdeaFit: Identifiable, Hashable {
     enum Verdict: Hashable { case fits, tooLong, closedThatDay, closedDuringGap }
 
-    let idea: Activity
+    let idea: TripActivity
     let start: Date
     let travelIn: TravelEstimate?
     let verdict: Verdict
 
     var id: Int { idea.id }
 
-    init(idea: Activity, target: GapTarget, travel: (TravelLeg) -> TravelEstimate?) {
+    init(idea: TripActivity, target: GapTarget, travel: (TravelLeg) -> TravelEstimate?) {
         self.idea = idea
         let zone = idea.timeZone.flatMap(TimeZone.init(identifier:)) ?? target.timeZone
         let place = Place(idea.coordinate)
@@ -569,7 +569,7 @@ struct IdeaFit: Identifiable, Hashable {
         self.verdict = verdict
     }
 
-    static func legs(_ ideas: [Activity], target: GapTarget) -> [TravelLeg] {
+    static func legs(_ ideas: [TripActivity], target: GapTarget) -> [TravelLeg] {
         ideas.compactMap { Place($0.coordinate) }.flatMap { place in
             [target.before.map { TravelLeg(from: $0, to: place) }, target.after.map { TravelLeg(from: place, to: $0) }].compactMap { $0 }
         }

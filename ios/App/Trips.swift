@@ -51,7 +51,7 @@ struct OpeningHours: Codable, Hashable {
     }
 }
 
-struct Activity: Decodable, Identifiable, Hashable {
+struct TripActivity: Decodable, Identifiable, Hashable {
     var id: Int
     var tripId: Int
     var name: String
@@ -127,8 +127,8 @@ struct TripContents {
     let trip: Trip
     let flights: [Flight]
     let stays: [Stay]
-    let activities: [Activity]
-    let ideas: [Activity]
+    let activities: [TripActivity]
+    let ideas: [TripActivity]
 
     var timeZone: TimeZone {
         flights.first?.presentation?.arrival.timeZone ?? .current
@@ -201,7 +201,7 @@ enum TimelineEntry {
     case flight(Flight, FlightPresentation)
     case checkIn(Stay)
     case checkOut(Stay)
-    case activity(Activity)
+    case activity(TripActivity)
 }
 
 struct TimelineItem: Identifiable {
