@@ -356,14 +356,27 @@ struct TripTimelineView: View {
     private func timeline(_ contents: TripContents) -> some View {
         TimelineView(.everyMinute) { context in
             let timeline = TripTimeline(contents: contents, now: context.date, travel: { TravelTimes.shared.estimate($0) })
+            let layout = TimelineLayout(timeline: timeline)
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
+                    LazyVStack(alignment: .leading, spacing: 8, pinnedViews: .sectionHeaders) {
                         if store.isOffline {
                             OfflineNotice(since: APIClient.cachedAt("trips")).font(.subheadline)
                         }
-                        ForEach(timeline.rows) { row in
+                        ForEach(layout.leading) { row in
                             rowView(row, zone: contents.timeZone).id(row.id)
+                        }
+                        ForEach(layout.stretches) { stretch in
+                            if let stay = stretch.stay {
+                                Section {
+                                    days(stretch.days, contents: contents)
+                                } header: {
+                                    HotelCard(stay: stay, day: stretch.statusDay(focus: focusDay))
+                                        .padding(.vertical, 6)
+                                }
+                            } else {
+                                days(stretch.days, contents: contents)
+                            }
                         }
                     }
                     .scrollTargetLayout()
@@ -371,19 +384,11 @@ struct TripTimelineView: View {
                     .padding(.bottom, 24)
                 }
                 .background(Color(.systemGroupedBackground))
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if let stay = hotel(contents, day: focusDay ?? defaultDay(timeline)) {
-                        HotelCard(stay: stay, day: focusDay ?? defaultDay(timeline))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                    }
-                }
                 .onScrollTargetVisibilityChange(idType: String.self) { ids in
-                    let byId = Dictionary(timeline.rows.map { ($0.id, $0.day) }, uniquingKeysWith: { first, _ in first })
-                    if let day = ids.lazy.compactMap({ byId[$0] ?? nil }).first { focusDay = day }
+                    if let day = ids.lazy.compactMap(TimelineLayout.day(of:)).first { focusDay = day }
                 }
                 .task {
-                    guard !didScroll, let target = timeline.scrollTarget else { return }
+                    guard !didScroll, let target = timeline.scrollTarget.map(layout.anchor(for:)) else { return }
                     didScroll = true
                     await Task.yield()
                     proxy.scrollTo(target, anchor: .top)
@@ -429,15 +434,20 @@ struct TripTimelineView: View {
         }
     }
 
-    private func defaultDay(_ timeline: TripTimeline) -> String {
-        let today = TripClock.day(.now, in: timeline.contents.timeZone)
-        return timeline.todayInTrip ? today : timeline.contents.trip.startDate
+    private func days(_ days: [TimelineDay], contents: TripContents) -> some View {
+        ForEach(days) { day in
+            DaySection(day: day.day, isToday: day.isToday, place: place(of: day.day, in: contents)) {
+                ForEach(day.rows) { row in
+                    rowView(row, zone: contents.timeZone).id(row.id)
+                }
+            }
+            .id(day.id)
+        }
     }
 
-    private func hotel(_ contents: TripContents, day: String) -> Stay? {
-        contents.stays.first { $0.checkIn == day }
-            ?? contents.stays.first { $0.checkIn <= day && day <= $0.checkOut }
-            ?? contents.stays.first { $0.checkIn > day }
+    private func place(of day: String, in contents: TripContents) -> (city: String, arriving: Bool)? {
+        guard let stay = contents.stays.first(where: { $0.checkIn <= day && day < $0.checkOut }), let city = stay.city else { return nil }
+        return (city, stay.checkIn == day && day != contents.trip.startDate)
     }
 
     @ViewBuilder
@@ -445,8 +455,8 @@ struct TripTimelineView: View {
         switch row {
         case .startsIn(let days):
             GapRow(text: Text("timeline.starts_in \(days)"), target: nil, onAdd: { _ in })
-        case .header(let day, let isToday):
-            DayHeader(day: day, isToday: isToday)
+        case .header:
+            EmptyView()
         case .item(let item, let muted):
             ItemRow(item: item)
                 .opacity(muted ? 0.5 : 1)
@@ -502,24 +512,124 @@ struct TripTimelineView: View {
     }
 }
 
-private struct DayHeader: View {
+struct TimelineDay: Identifiable {
     let day: String
     let isToday: Bool
+    var rows: [TimelineRow] = []
 
-    var body: some View {
-        let date = StayDay.date(day)?.formatted(.dateTime.weekday(.wide).day().month(.wide)) ?? day
-        Group {
-            if isToday {
-                Text("timeline.today \(date)")
+    var id: String { "day-\(day)" }
+}
+
+struct TimelineStretch: Identifiable {
+    let stay: Stay?
+    var days: [TimelineDay]
+
+    var id: String { stay.map { "stay-\($0.id)-\(days.first?.day ?? "")" } ?? "open-\(days.first?.day ?? "")" }
+
+    func statusDay(focus: String?) -> String {
+        if let focus, days.contains(where: { $0.day == focus }) { return focus }
+        return days.first?.day ?? stay?.checkIn ?? ""
+    }
+}
+
+struct TimelineLayout {
+    var leading: [TimelineRow] = []
+    var stretches: [TimelineStretch] = []
+
+    init(timeline: TripTimeline) {
+        var days: [TimelineDay] = []
+        for row in timeline.rows {
+            if case .header(let day, let isToday) = row {
+                days.append(TimelineDay(day: day, isToday: isToday))
+            } else if days.isEmpty {
+                leading.append(row)
             } else {
-                Text(verbatim: date)
+                days[days.count - 1].rows.append(row)
             }
         }
-        .font(.footnote.weight(.semibold))
-        .textCase(.uppercase)
-        .foregroundStyle(Palette.inkSecondary)
+        let stays = timeline.contents.stays
+        for day in days {
+            let stay = stays.first { $0.checkIn <= day.day && day.day < $0.checkOut }
+            if let last = stretches.indices.last, stretches[last].stay?.id == stay?.id {
+                stretches[last].days.append(day)
+            } else {
+                stretches.append(TimelineStretch(stay: stay, days: [day]))
+            }
+        }
+    }
+
+    func anchor(for rowId: String) -> String {
+        stretches.lazy.flatMap(\.days).first { $0.rows.contains { $0.id == rowId } }?.id ?? rowId
+    }
+
+    static func day(of id: String) -> String? {
+        id.hasPrefix("day-") ? String(id.dropFirst(4)) : nil
+    }
+}
+
+private struct DaySection<Content: View>: View {
+    let day: String
+    let isToday: Bool
+    let place: (city: String, arriving: Bool)?
+    @ViewBuilder var content: Content
+
+    private static var badgeWidth: CGFloat { 40 }
+    private static var indent: CGFloat { 52 }
+
+    var body: some View {
+        let date = StayDay.date(day)
+        let weekday = date?.formatted(.dateTime.weekday(.wide)) ?? day
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Group {
+                    if isToday {
+                        Text("timeline.today \(weekday)")
+                    } else {
+                        Text(verbatim: weekday)
+                    }
+                }
+                .font(.headline)
+                if let place {
+                    Text(verbatim: place.arriving ? "→ \(place.city)" : place.city)
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.inkSecondary)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.top, 2)
+            content
+        }
+        .padding(.leading, Self.indent)
         .padding(.top, 14)
-        .padding(.horizontal, 4)
+        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .topLeading) {
+            Rectangle()
+                .fill(Color(.systemGray4))
+                .frame(width: 2)
+                .padding(.top, 58)
+                .padding(.leading, Self.badgeWidth / 2 - 1)
+        }
+        .overlay(alignment: .topLeading) {
+            VStack(spacing: 0) {
+                Text(verbatim: date?.formatted(.dateTime.day()) ?? "")
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(isToday ? Palette.critical : .primary)
+                Text(verbatim: date?.formatted(.dateTime.month(.abbreviated)).uppercased() ?? "")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(Palette.inkSecondary)
+            }
+            .monospacedDigit()
+            .frame(width: Self.badgeWidth)
+            .padding(.top, 10)
+            .accessibilityHidden(true)
+        }
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color(.systemGray4))
+                .frame(height: 1)
+                .padding(.horizontal, -16)
+        }
     }
 }
 
@@ -663,7 +773,8 @@ private struct TimedRow<Trailing: View>: View {
                 }
             }
             .monospacedDigit()
-            .frame(width: 48, alignment: .leading)
+            .fixedSize()
+            .frame(minWidth: 48, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 title.font(.body.weight(.semibold)).lineLimit(2)
                 HStack(spacing: 4) {
