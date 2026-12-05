@@ -113,6 +113,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
     }
     if (resolution.kind === "too_late") return reply.code(422).send({ error: "flight_too_old" });
     await sql`delete from lookup_cache where cached_at < now() - interval '1 day'`;
+    await sql`delete from resolution_cache where cached_at < now() - interval '1 day'`;
     if (resolution.kind === "too_early") {
       const planned = await withBudget(() => lookupSchedule(tracker.aero!, { ident: request.query.ident.toUpperCase() }, request.query.date, Date.now()));
       if (!planned) return reply.code(503).send({ error: "budget_exhausted" });

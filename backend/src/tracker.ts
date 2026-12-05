@@ -58,6 +58,7 @@ const MINUTE = 60_000;
 const ACTIVITY_MAX_AGE_MS = 450 * MINUTE;
 const ARRIVAL_START_BEFORE_LANDING_MS = 45 * MINUTE;
 const GATE_STATUS_INTERVAL_MS = MINUTE;
+const SHARED_RESOLUTION_MS = 10 * MINUTE;
 
 export const hasLiveAirportData = (flight: FlightRow, now: number): boolean =>
   flight.gate_status_at !== null && now - flight.gate_status_at.getTime() <= GATE_STATUS_MAX_AGE_MS;
@@ -300,7 +301,7 @@ export class Tracker {
         const aeroInterval = pollInterval(latest.normalized, flight.state, now, "ok") ?? POLL_INTERVALS.finalHour;
         if (now - latest.fetched_at.getTime() < aeroInterval - 10_000) return await this.applyAirportData(before, flight, latest.id, now);
       }
-      const raw = await this.aero.flightById(faFlightId);
+      const raw = await this.sharedFlight(faFlightId, now);
       if (!raw) {
         this.log.warn({ flightId: flight.id }, "flight no longer returned by AeroAPI");
         await this.sql`update flights set next_poll_at = ${new Date(now + 60 * MINUTE)} where id = ${flight.id}`;
@@ -308,7 +309,7 @@ export class Tracker {
       }
       const snapshot = normalize(raw);
       const inbound = await this.latestSnapshot(flight.id, "inbound");
-      const inboundRaw = shouldPollInbound(snapshot, inbound, now) ? await this.aero.flightById(snapshot.inboundFaFlightId!) : null;
+      const inboundRaw = shouldPollInbound(snapshot, inbound, now) ? await this.sharedFlight(snapshot.inboundFaFlightId!, now) : null;
       await this.ingest(flight, raw, inboundRaw, now);
     } catch (error) {
       if (!(error instanceof BudgetExhaustedError)) throw error;
@@ -370,9 +371,38 @@ export class Tracker {
     if (sent && eventIds.length > 0) await this.sql`update flight_events set pushed = true where id in ${this.sql(eventIds)}`;
   }
 
+  private async sharedFlight(faFlightId: string, now: number): Promise<AeroFlight | null> {
+    const [cached] = await this.sql<{ payload: AeroFlight; cached_at: Date }[]>`
+      select payload, cached_at from lookup_cache where fa_flight_id = ${faFlightId}`;
+    if (cached) {
+      const snapshot = normalize(cached.payload);
+      const interval = pollInterval(snapshot, deriveState(snapshot, now), now, "ok") ?? POLL_INTERVALS.finalHour;
+      if (now - cached.cached_at.getTime() < interval - 10_000) return cached.payload;
+    }
+    const raw = await this.aero!.flightById(faFlightId);
+    if (raw) {
+      await this.sql`insert into lookup_cache (fa_flight_id, payload, cached_at) values (${faFlightId}, ${this.sql.json(raw as never)}, ${new Date(now)})
+        on conflict (fa_flight_id) do update set payload = excluded.payload, cached_at = excluded.cached_at`;
+    }
+    return raw;
+  }
+
+  private async sharedResolution(ident: string, date: string, now: number): Promise<Resolution> {
+    if (searchWindow(date, now).kind !== "window") return resolveFlight(this.aero!, ident, date, now);
+    const [cached] = await this.sql<{ flights: AeroFlight[] }[]>`
+      select flights from resolution_cache where ident = ${ident} and flight_date = ${date} and cached_at > ${new Date(now - SHARED_RESOLUTION_MS)}`;
+    if (cached) return { kind: "found", flights: cached.flights };
+    const result = await resolveFlight(this.aero!, ident, date, now);
+    if (result.kind === "found") {
+      await this.sql`insert into resolution_cache (ident, flight_date, flights, cached_at) values (${ident}, ${date}, ${this.sql.json(result.flights as never)}, ${new Date(now)})
+        on conflict (ident, flight_date) do update set flights = excluded.flights, cached_at = excluded.cached_at`;
+    }
+    return result;
+  }
+
   private async resolvePending(flight: FlightRow, now: number): Promise<void> {
     const date = flight.flight_date.toISOString().slice(0, 10);
-    const result = await resolveFlight(this.aero!, flight.ident, date, now);
+    const result = await this.sharedResolution(flight.ident, date, now);
     const plannedOut = isoToMs(flight.schedule?.scheduled_out ?? null);
     const raw =
       result.kind !== "found" ? undefined

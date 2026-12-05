@@ -277,4 +277,16 @@ alter table devices rename column id to user_id;
 alter table devices add foreign key (user_id) references users (id) on delete cascade;
 `,
   },
+  {
+    name: "018_resolution_cache",
+    sql: `
+create table resolution_cache (
+  ident text not null,
+  flight_date date not null,
+  flights jsonb not null,
+  cached_at timestamptz not null default now(),
+  primary key (ident, flight_date)
+);
+`,
+  },
 ];
