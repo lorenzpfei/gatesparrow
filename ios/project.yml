@@ -17,6 +17,7 @@ targets:
   GateSparrow:
     type: application
     platform: iOS
+    scheme: {}
     sources:
       - App
       - Shared
