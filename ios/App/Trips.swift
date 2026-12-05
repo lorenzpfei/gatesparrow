@@ -120,10 +120,6 @@ struct TripRoute: Hashable {
     let id: Int
 }
 
-struct IdeasRoute: Hashable {
-    let tripId: Int
-}
-
 struct ActivityPreview: Decodable {
     var url: String
     var name: String?

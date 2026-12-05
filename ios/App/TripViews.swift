@@ -10,7 +10,6 @@ struct TripTab: View {
         NavigationStack(path: $path) {
             AllTripsView()
                 .navigationDestination(for: TripRoute.self) { TripTimelineView(tripId: $0.id) }
-                .navigationDestination(for: IdeasRoute.self) { IdeasView(tripId: $0.tripId) }
                 .navigationDestination(for: ActivityRoute.self) { ActivityDetailView(activityId: $0.id) }
                 .navigationDestination(for: StayRoute.self) { StayDetailView(stayId: $0.id) }
                 .navigationDestination(for: Int.self) { FlightDetailView(flightId: $0) }
@@ -340,10 +339,17 @@ struct TripTimelineView: View {
     @State private var focusDay: String?
     @State private var isEditing = false
     @State private var isCreating = false
-    @State private var isAdding = false
+    @State private var adding: AddKind?
     @State private var isSharing = false
+    @State private var showsIdeas = false
     @State private var gap: GapTarget?
     @State private var didScroll = false
+    @AppStorage("timeline.hidesEmptyDays") private var hidesEmptyDays = false
+
+    private enum AddKind: String, Identifiable {
+        case activity, idea, flight, stay
+        var id: String { rawValue }
+    }
 
     var body: some View {
         if let trip = store.trips.first(where: { $0.id == tripId }) {
@@ -356,7 +362,7 @@ struct TripTimelineView: View {
     private func timeline(_ contents: TripContents) -> some View {
         TimelineView(.everyMinute) { context in
             let timeline = TripTimeline(contents: contents, now: context.date, travel: { TravelTimes.shared.estimate($0) })
-            let layout = TimelineLayout(timeline: timeline)
+            let layout = TimelineLayout(timeline: timeline, hidesEmptyDays: hidesEmptyDays)
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8, pinnedViews: .sectionHeaders) {
@@ -402,6 +408,7 @@ struct TripTimelineView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarTitleMenu {
             Button("trip.edit", systemImage: "pencil") { isEditing = true }
+            Button("trip.ideas", systemImage: "lightbulb") { showsIdeas = true }
             if !store.isGuest {
                 Button("invite.title", systemImage: "person.badge.plus") { isSharing = true }
                 Button("trip.new", systemImage: "plus") { isCreating = true }
@@ -409,13 +416,23 @@ struct TripTimelineView: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                NavigationLink("trip.ideas", value: IdeasRoute(tripId: contents.trip.id))
+                Toggle("timeline.hide_empty_days", systemImage: hidesEmptyDays ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle", isOn: $hidesEmptyDays)
             }
             ToolbarItem(placement: .primaryAction) {
-                Button("activity.add", systemImage: "plus") { isAdding = true }
+                Menu("trip.add", systemImage: "plus") {
+                    Section {
+                        Button("activity.add", systemImage: "figure.walk") { adding = .activity }
+                        Button("idea.add", systemImage: "lightbulb") { adding = .idea }
+                    }
+                    Section {
+                        Button("add.title", systemImage: "airplane") { adding = .flight }
+                        Button("add.stay", systemImage: "bed.double") { adding = .stay }
+                    }
+                }
             }
         }
         .refreshable { await store.refresh() }
+        .navigationDestination(isPresented: $showsIdeas) { IdeasView(tripId: contents.trip.id) }
         .sheet(isPresented: $isEditing) {
             NavigationStack { TripEditorView(existing: contents.trip) { isEditing = false } }
         }
@@ -425,8 +442,17 @@ struct TripTimelineView: View {
         .sheet(isPresented: $isSharing) {
             NavigationStack { TripShareView(trip: contents.trip) { isSharing = false } }
         }
-        .sheet(isPresented: $isAdding) {
-            NavigationStack { AddActivityView(trip: contents.trip, day: nil, time: nil, scheduled: true) { isAdding = false } }
+        .sheet(item: $adding) { kind in
+            switch kind {
+            case .activity:
+                NavigationStack { AddActivityView(trip: contents.trip, day: nil, time: nil, scheduled: true) { adding = nil } }
+            case .idea:
+                NavigationStack { AddActivityView(trip: contents.trip, day: nil, time: nil, scheduled: false) { adding = nil } }
+            case .flight:
+                AddFlightView()
+            case .stay:
+                NavigationStack { AddStayView { adding = nil } }
+            }
         }
         .sheet(item: $gap) { target in
             NavigationStack { GapIdeasView(contents: contents, target: target) { gap = nil } }
@@ -536,7 +562,7 @@ struct TimelineLayout {
     var leading: [TimelineRow] = []
     var stretches: [TimelineStretch] = []
 
-    init(timeline: TripTimeline) {
+    init(timeline: TripTimeline, hidesEmptyDays: Bool = false) {
         var days: [TimelineDay] = []
         for row in timeline.rows {
             if case .header(let day, let isToday) = row {
@@ -546,6 +572,9 @@ struct TimelineLayout {
             } else {
                 days[days.count - 1].rows.append(row)
             }
+        }
+        if hidesEmptyDays {
+            days.removeAll { day in !day.rows.contains { if case .item = $0 { true } else { false } } }
         }
         let stays = timeline.contents.stays
         for day in days {

@@ -3035,6 +3035,23 @@
         }
       }
     },
+    "idea.add": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add idea"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idee hinzufügen"
+          }
+        }
+      }
+    },
     "ideas.empty.description": {
       "extractionState": "manual",
       "localizations": {
@@ -5507,6 +5524,23 @@
         }
       }
     },
+    "timeline.hide_empty_days": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide empty days"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leere Tage ausblenden"
+          }
+        }
+      }
+    },
     "timeline.now %@": {
       "extractionState": "manual",
       "localizations": {
@@ -5704,6 +5738,23 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "trip.add": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hinzufügen"
           }
         }
       }
