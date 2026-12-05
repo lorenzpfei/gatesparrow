@@ -27,6 +27,7 @@ targets:
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, de]
         NSSupportsLiveActivities: true
+        ITSAppUsesNonExemptEncryption: false
         NSCalendarsFullAccessUsageDescription: GateSparrow looks for flight numbers in your calendar events so you can add those flights.
         UILaunchScreen:
           UIColorName: LaunchBackground

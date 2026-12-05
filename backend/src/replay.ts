@@ -43,7 +43,7 @@ export async function replay(tracker: Tracker, scenario: Scenario, intervalMs: n
   const offset = Date.now() - first.at;
   const date = localDate(new Date(Date.parse(out) + offset).toISOString(), first.flight.origin?.timezone ?? "UTC");
   const [created] = await tracker.sql<FlightRow[]>`
-    insert into flights (ident, flight_date, replay) values (${first.flight.ident_iata ?? first.flight.ident}, ${date}, true) returning *`;
+    insert into flights (user_id, ident, flight_date, replay) values (1, ${first.flight.ident_iata ?? first.flight.ident}, ${date}, true) returning *`;
   print(`replay flight ${created!.id}: ${scenario.description}`);
 
   let lastEventId = 0;

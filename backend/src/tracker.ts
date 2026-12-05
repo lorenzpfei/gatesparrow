@@ -17,6 +17,7 @@ import { buildAttributes, buildContentState, sameDisplay, type ContentState } fr
 
 export type FlightRow = {
   id: number;
+  user_id: number;
   ident: string;
   flight_date: Date;
   fa_flight_id: string | null;
@@ -190,7 +191,7 @@ export class Tracker {
 
   async syncLiveActivity(flight: FlightRow, observation: Observation, alert: Alert | null, stateChanged: boolean, now: number): Promise<boolean> {
     const activities = await this.activeActivities(flight.id);
-    if (activities.length === 0) return alert ? this.notify(alert) : false;
+    if (activities.length === 0) return alert ? this.notify(flight.user_id, alert) : false;
 
     const state = await this.contentState(flight, observation, now);
     let sent = false;
@@ -223,7 +224,7 @@ export class Tracker {
     await this.sql`update live_activities set ended_at = now()
       where flight_id = ${flight.id} and ended_at is null and started_at < ${new Date(now - ACTIVITY_MAX_AGE_MS)}`;
     if ((await this.activeActivities(flight.id)).length > 0) return;
-    const [device] = await this.sql<{ push_to_start_token: string | null }[]>`select push_to_start_token from devices where id = 1`;
+    const [device] = await this.sql<{ push_to_start_token: string | null }[]>`select push_to_start_token from devices where user_id = ${flight.user_id}`;
     if (!device?.push_to_start_token) return;
     await this.startLiveActivity(flight, observation, device.push_to_start_token, now, arrival ? "arrival" : "departure");
   }
@@ -241,7 +242,7 @@ export class Tracker {
     } else if (result.status === 200) {
       await this.sql`update flights set live_activity_start_sent_at = now() where id = ${flight.id}`;
     } else if (isDeadToken(result)) {
-      await this.sql`update devices set push_to_start_token = null where id = 1`;
+      await this.sql`update devices set push_to_start_token = null where user_id = ${flight.user_id}`;
     }
   }
 
@@ -252,12 +253,12 @@ export class Tracker {
     }
   }
 
-  async notify(alert: Alert): Promise<boolean> {
+  async notify(userId: number, alert: Alert): Promise<boolean> {
     if (!this.apns) return false;
-    const [device] = await this.sql<{ device_token: string | null }[]>`select device_token from devices where id = 1`;
+    const [device] = await this.sql<{ device_token: string | null }[]>`select device_token from devices where user_id = ${userId}`;
     if (!device?.device_token) return false;
     const result = await this.apns.send({ token: device.device_token, pushType: "alert", priority: 10, payload: notificationPayload(alert) });
-    if (isDeadToken(result)) await this.sql`update devices set device_token = null where id = 1`;
+    if (isDeadToken(result)) await this.sql`update devices set device_token = null where user_id = ${userId}`;
     if (result.status !== 200) this.log.warn({ alert: alert.key, ...result }, "notification push failed");
     return result.status === 200;
   }
@@ -399,7 +400,7 @@ export class Tracker {
     const [inserted] = await this.sql`insert into notifications_sent (key) values (${key}) on conflict do nothing returning key`;
     if (!inserted) return;
     this.log.warn({ spentUsd }, "AeroAPI budget exhausted, polling stopped");
-    await this.notify({ key: "alert.budget_exhausted", args: [spentUsd.toFixed(2), this.config.aeroApiMonthlyBudgetUsd.toFixed(2)] });
+    await this.notify(1, { key: "alert.budget_exhausted", args: [spentUsd.toFixed(2), this.config.aeroApiMonthlyBudgetUsd.toFixed(2)] });
   }
 }
 

@@ -245,4 +245,36 @@ create table trip_shares (
 );
 `,
   },
+  {
+    name: "017_users",
+    sql: `
+create table users (
+  id bigserial primary key,
+  name text not null,
+  token_hash text unique,
+  created_at timestamptz not null default now()
+);
+
+insert into users (id, name) values (1, 'owner');
+select setval('users_id_seq', 1);
+
+alter table flights add column user_id bigint references users (id) on delete cascade;
+alter table stays add column user_id bigint references users (id) on delete cascade;
+alter table trips add column user_id bigint references users (id) on delete cascade;
+update flights set user_id = 1;
+update stays set user_id = 1;
+update trips set user_id = 1;
+alter table flights alter column user_id set not null;
+alter table stays alter column user_id set not null;
+alter table trips alter column user_id set not null;
+
+alter table flights drop constraint flights_fa_flight_id_key;
+create unique index flights_user_fa_flight_idx on flights (user_id, fa_flight_id);
+
+alter table devices drop constraint devices_id_check;
+alter table devices alter column id drop default;
+alter table devices rename column id to user_id;
+alter table devices add foreign key (user_id) references users (id) on delete cascade;
+`,
+  },
 ];

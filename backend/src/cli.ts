@@ -5,6 +5,7 @@ import { tick } from "./scheduler.ts";
 import { migrate } from "./db.ts";
 import { loadScenario, replay, type Scenario } from "./replay.ts";
 import type { FlightRow } from "./tracker.ts";
+import { createUser } from "./sharing.ts";
 
 const USAGE = `usage:
   cli migrate
@@ -12,7 +13,8 @@ const USAGE = `usage:
   cli send-test-push <flightId> [--start]
   cli replay <scenario.json> [--interval <seconds>]
   cli usage
-  cli record <faFlightId> <scenario.json>`;
+  cli record <faFlightId> <scenario.json>
+  cli invite <name> <serverUrl>`;
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -30,7 +32,7 @@ async function sendTestPush(flightId: number, start: boolean) {
   if (!observation) throw new Error(`Flight ${flightId} has no snapshot yet`);
 
   if (start) {
-    const [device] = await tracker.sql<{ push_to_start_token: string | null }[]>`select push_to_start_token from devices where id = 1`;
+    const [device] = await tracker.sql<{ push_to_start_token: string | null }[]>`select push_to_start_token from devices where user_id = ${flight.user_id}`;
     if (!device?.push_to_start_token) throw new Error("No push-to-start token registered");
     await tracker.startLiveActivity(flight, observation, device.push_to_start_token, now);
     return;
@@ -75,6 +77,11 @@ try {
     case "tick":
       print(JSON.stringify(await tick(tracker)));
       break;
+    case "invite": {
+      if (!args[0] || !args[1]) throw new Error(USAGE);
+      print(`${args[1].replace(/\/$/, "")}/join/${await createUser(tracker.sql, args[0])}`);
+      break;
+    }
     case "send-test-push":
       await sendTestPush(Number(args[0]), values.start);
       break;

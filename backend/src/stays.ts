@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { Sql } from "./db.ts";
 import { USER_AGENT } from "./airports/shared.ts";
-import { guestScope } from "./sharing.ts";
+import { guestScope, userId } from "./sharing.ts";
 
 export type StayPreview = {
   provider: "airbnb" | "booking" | "other";
@@ -244,7 +244,7 @@ export function registerStayRoutes(app: FastifyInstance, sql: Sql): void {
 
   app.get("/stays", async (request) => {
     const scope = await guestScope(sql, request);
-    const rows = await sql<StayRow[]>`select ${columns(sql)} from stays order by check_in, id`;
+    const rows = await sql<StayRow[]>`select ${columns(sql)} from stays where user_id = ${userId(request)} order by check_in, id`;
     return rows.map(present).filter((stay) => !scope || scope.stayVisible(stay.id, stay.checkIn, stay.checkOut));
   });
 
@@ -253,8 +253,8 @@ export function registerStayRoutes(app: FastifyInstance, sql: Sql): void {
     if (b.checkOut < b.checkIn) return reply.code(422).send({ error: "check_out_before_check_in" });
     const picture = await image(b);
     const [row] = await sql<StayRow[]>`
-      insert into stays (name, url, provider, address, city, country_code, latitude, longitude, check_in, check_out, check_in_time, check_out_time, directions, check_in_notes, image, image_type)
-      values (${b.name.trim()}, ${b.url ?? null}, ${b.provider ?? null}, ${b.address?.trim() || null}, ${b.city ?? null}, ${b.countryCode?.toUpperCase() ?? null},
+      insert into stays (user_id, name, url, provider, address, city, country_code, latitude, longitude, check_in, check_out, check_in_time, check_out_time, directions, check_in_notes, image, image_type)
+      values (${userId(request)}, ${b.name.trim()}, ${b.url ?? null}, ${b.provider ?? null}, ${b.address?.trim() || null}, ${b.city ?? null}, ${b.countryCode?.toUpperCase() ?? null},
               ${b.latitude ?? null}, ${b.longitude ?? null}, ${b.checkIn}, ${b.checkOut}, ${b.checkInTime ?? null}, ${b.checkOutTime ?? null},
               ${b.directions?.trim() || null}, ${b.checkInNotes?.trim() || null}, ${picture?.data ?? null}, ${picture?.type ?? null})
       returning ${columns(sql)}`;
@@ -271,19 +271,19 @@ export function registerStayRoutes(app: FastifyInstance, sql: Sql): void {
         check_in_time = ${b.checkInTime ?? null}, check_out_time = ${b.checkOutTime ?? null},
         directions = ${b.directions?.trim() || null}, check_in_notes = ${b.checkInNotes?.trim() || null},
         image = coalesce(${picture?.data ?? null}, image), image_type = coalesce(${picture?.type ?? null}, image_type)
-      where id = ${request.params.id}
+      where id = ${request.params.id} and user_id = ${userId(request)}
       returning ${columns(sql)}`;
     if (!row) return reply.code(404).send({ error: "not_found" });
     return present(row);
   });
 
   app.delete<{ Params: { id: number } }>("/stays/:id", { schema: { params: idParam } }, async (request, reply) => {
-    await sql`delete from stays where id = ${request.params.id}`;
+    await sql`delete from stays where id = ${request.params.id} and user_id = ${userId(request)}`;
     return reply.code(204).send();
   });
 
   app.get<{ Params: { id: number } }>("/stays/:id/image", { schema: { params: idParam } }, async (request, reply) => {
-    const [row] = await sql<{ image: Buffer | null; image_type: string | null }[]>`select image, image_type from stays where id = ${request.params.id}`;
+    const [row] = await sql<{ image: Buffer | null; image_type: string | null }[]>`select image, image_type from stays where id = ${request.params.id} and user_id = ${userId(request)}`;
     if (!row?.image) return reply.code(404).send({ error: "not_found" });
     return reply.header("content-type", row.image_type ?? "image/jpeg").header("cache-control", "private, max-age=86400").send(row.image);
   });

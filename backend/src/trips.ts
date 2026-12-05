@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { Sql } from "./db.ts";
 import { clusterTrips, planTrips, type StoredTrip, type TripItem } from "./domain/trips.ts";
-import { guestScope } from "./sharing.ts";
+import { guestScope, userId } from "./sharing.ts";
 import { decodeEntities, downloadImage, fetchFollowing, jsonLdObjects, meta, number, text, type JsonLd } from "./stays.ts";
 
 export type OpeningHours = { days: number[]; opens: string; closes: string };
@@ -320,7 +320,7 @@ const presentActivity = (row: ActivityRow) => ({
 const activityColumns = (sql: Sql) =>
   sql`id, trip_id, name, url, address, city, country_code, latitude, longitude, time_zone, activity_date, start_time, duration_minutes, opening_hours, notes, image is not null as has_image`;
 
-async function syncTrips(sql: Sql): Promise<void> {
+async function syncTrips(sql: Sql, user: number): Promise<void> {
   await sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(7461)`;
     const flights = await tx<{ flight_date: Date; city: string | null }[]>`
@@ -329,8 +329,8 @@ async function syncTrips(sql: Sql): Promise<void> {
       left join lateral (
         select normalized from flight_snapshots where flight_id = f.id and kind = 'flight' order by fetched_at desc, id desc limit 1
       ) s on true
-      where not f.replay and f.state <> 'cancelled'`;
-    const stays = await tx<{ check_in: Date; check_out: Date; city: string | null }[]>`select check_in, check_out, city from stays`;
+      where f.user_id = ${user} and not f.replay and f.state <> 'cancelled'`;
+    const stays = await tx<{ check_in: Date; check_out: Date; city: string | null }[]>`select check_in, check_out, city from stays where user_id = ${user}`;
     const items: TripItem[] = [
       ...flights.map((f) => ({ kind: "flight" as const, start: day(f.flight_date), end: day(f.flight_date), city: f.city })),
       ...stays.map((s) => ({ kind: "stay" as const, start: day(s.check_in), end: day(s.check_out), city: s.city })),
@@ -338,16 +338,16 @@ async function syncTrips(sql: Sql): Promise<void> {
     const stored = await tx<(TripRow & { deleted: boolean; has_activities: boolean })[]>`
       select t.id, t.start_date, t.end_date, t.auto, t.deleted_at is not null as deleted,
              exists (select 1 from activities a where a.trip_id = t.id) as has_activities
-      from trips t`;
+      from trips t where t.user_id = ${user}`;
     const trips: StoredTrip[] = stored.map((t) => ({ id: t.id, start: day(t.start_date), end: day(t.end_date), auto: t.auto, deleted: t.deleted, hasActivities: t.has_activities }));
     const plan = planTrips(clusterTrips(items), trips);
     for (const trip of plan.insert) {
-      await tx`insert into trips (name, start_date, end_date, auto) values (${trip.name}, ${trip.start}, ${trip.end}, true)`;
+      await tx`insert into trips (user_id, name, start_date, end_date, auto) values (${user}, ${trip.name}, ${trip.start}, ${trip.end}, true)`;
     }
     for (const trip of plan.update) {
-      await tx`update trips set start_date = ${trip.start}, end_date = ${trip.end} where id = ${trip.id}`;
+      await tx`update trips set start_date = ${trip.start}, end_date = ${trip.end} where id = ${trip.id} and user_id = ${user}`;
     }
-    if (plan.remove.length) await tx`delete from trips where id in ${tx(plan.remove)}`;
+    if (plan.remove.length) await tx`delete from trips where id in ${tx(plan.remove)} and user_id = ${user}`;
   });
 }
 
@@ -439,9 +439,9 @@ export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
 
   app.get("/trips", async (request) => {
     const scope = await guestScope(sql, request);
-    if (!scope) await syncTrips(sql);
+    if (!scope) await syncTrips(sql, userId(request));
     const rows = await sql<TripRow[]>`
-      select ${tripColumns} from trips where deleted_at is null and (${scope?.tripId ?? null}::bigint is null or id = ${scope?.tripId ?? null})
+      select ${tripColumns} from trips where user_id = ${userId(request)} and deleted_at is null and (${scope?.tripId ?? null}::bigint is null or id = ${scope?.tripId ?? null})
       order by start_date, id`;
     return rows.map(presentTrip);
   });
@@ -453,8 +453,8 @@ export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
     if (b.endDate < b.startDate) return reply.code(422).send({ error: "end_before_start" });
     const image = cover(b);
     const [row] = await sql<TripRow[]>`
-      insert into trips (name, start_date, end_date, auto, excluded_flight_ids, excluded_stay_ids, emoji, image, image_type)
-      values (${b.name.trim()}, ${b.startDate}, ${b.endDate}, false, ${b.excludedFlightIds ?? []}, ${b.excludedStayIds ?? []},
+      insert into trips (user_id, name, start_date, end_date, auto, excluded_flight_ids, excluded_stay_ids, emoji, image, image_type)
+      values (${userId(request)}, ${b.name.trim()}, ${b.startDate}, ${b.endDate}, false, ${b.excludedFlightIds ?? []}, ${b.excludedStayIds ?? []},
               ${b.emoji?.trim() || null}, ${image}, ${image ? "image/jpeg" : null})
       returning ${tripColumns}`;
     return reply.code(201).send(presentTrip(row!));
@@ -469,20 +469,20 @@ export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
       update trips set name = ${b.name.trim()}, start_date = ${b.startDate}, end_date = ${b.endDate}, auto = false,
         excluded_flight_ids = ${b.excludedFlightIds ?? []}, excluded_stay_ids = ${b.excludedStayIds ?? []}, emoji = ${b.emoji?.trim() || null},
         image = case when ${keep} then image else ${image} end, image_type = case when ${keep} then image_type else ${image ? "image/jpeg" : null} end
-      where id = ${request.params.id} and deleted_at is null
+      where id = ${request.params.id} and user_id = ${userId(request)} and deleted_at is null
       returning ${tripColumns}`;
     if (!row) return reply.code(404).send({ error: "not_found" });
     return presentTrip(row);
   });
 
   app.delete<{ Params: { id: number } }>("/trips/:id", { schema: { params: idParam } }, async (request, reply) => {
-    await sql`delete from activities where trip_id = ${request.params.id}`;
-    await sql`update trips set deleted_at = now() where id = ${request.params.id}`;
+    await sql`delete from activities where trip_id in (select id from trips where id = ${request.params.id} and user_id = ${userId(request)})`;
+    await sql`update trips set deleted_at = now() where id = ${request.params.id} and user_id = ${userId(request)}`;
     return reply.code(204).send();
   });
 
   app.get<{ Params: { id: number } }>("/trips/:id/image", { schema: { params: idParam } }, async (request, reply) => {
-    const [row] = await sql<{ image: Buffer | null; image_type: string | null }[]>`select image, image_type from trips where id = ${request.params.id}`;
+    const [row] = await sql<{ image: Buffer | null; image_type: string | null }[]>`select image, image_type from trips where id = ${request.params.id} and user_id = ${userId(request)}`;
     if (!row?.image) return reply.code(404).send({ error: "not_found" });
     return reply.header("content-type", row.image_type ?? "image/jpeg").header("cache-control", "private, max-age=86400").send(row.image);
   });
@@ -505,14 +505,14 @@ export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
     const scope = await guestScope(sql, request);
     const rows = await sql<ActivityRow[]>`
       select ${activityColumns(sql)} from activities
-      where trip_id in (select id from trips where deleted_at is null) and (${scope?.tripId ?? null}::bigint is null or trip_id = ${scope?.tripId ?? null})
+      where trip_id in (select id from trips where user_id = ${userId(request)} and deleted_at is null) and (${scope?.tripId ?? null}::bigint is null or trip_id = ${scope?.tripId ?? null})
       order by activity_date nulls last, start_time nulls last, id`;
     return rows.map(presentActivity);
   });
 
   app.post<{ Body: ActivityBody }>("/activities", { bodyLimit: 6_000_000, schema: { body: activityBody } }, async (request, reply) => {
     const b = request.body;
-    const [trip] = await sql`select id from trips where id = ${b.tripId} and deleted_at is null`;
+    const [trip] = await sql`select id from trips where id = ${b.tripId} and user_id = ${userId(request)} and deleted_at is null`;
     if (!trip) return reply.code(422).send({ error: "trip_not_found" });
     const picture = await image(b);
     const [row] = await sql<ActivityRow[]>`
@@ -526,6 +526,8 @@ export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
 
   app.patch<{ Params: { id: number }; Body: ActivityBody }>("/activities/:id", { bodyLimit: 6_000_000, schema: { params: idParam, body: activityBody } }, async (request, reply) => {
     const b = request.body;
+    const [trip] = await sql`select id from trips where id = ${b.tripId} and user_id = ${userId(request)} and deleted_at is null`;
+    if (!trip) return reply.code(422).send({ error: "trip_not_found" });
     const picture = await image(b);
     const [row] = await sql<ActivityRow[]>`
       update activities set trip_id = ${b.tripId}, name = ${b.name.trim()}, url = ${b.url ?? null}, address = ${b.address?.trim() || null}, city = ${b.city ?? null},
@@ -533,19 +535,19 @@ export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
         activity_date = ${b.date ?? null}, start_time = ${b.startTime ?? null}, duration_minutes = ${b.durationMinutes},
         opening_hours = ${sql.json(b.openingHours ?? [])}, notes = ${b.notes?.trim() || null},
         image = coalesce(${picture?.data ?? null}, image), image_type = coalesce(${picture?.type ?? null}, image_type)
-      where id = ${request.params.id}
+      where id = ${request.params.id} and trip_id in (select id from trips where user_id = ${userId(request)})
       returning ${activityColumns(sql)}`;
     if (!row) return reply.code(404).send({ error: "not_found" });
     return presentActivity(row);
   });
 
   app.delete<{ Params: { id: number } }>("/activities/:id", { schema: { params: idParam } }, async (request, reply) => {
-    await sql`delete from activities where id = ${request.params.id}`;
+    await sql`delete from activities where id = ${request.params.id} and trip_id in (select id from trips where user_id = ${userId(request)})`;
     return reply.code(204).send();
   });
 
   app.get<{ Params: { id: number } }>("/activities/:id/image", { schema: { params: idParam } }, async (request, reply) => {
-    const [row] = await sql<{ image: Buffer | null; image_type: string | null }[]>`select image, image_type from activities where id = ${request.params.id}`;
+    const [row] = await sql<{ image: Buffer | null; image_type: string | null }[]>`select image, image_type from activities where id = ${request.params.id} and trip_id in (select id from trips where user_id = ${userId(request)})`;
     if (!row?.image) return reply.code(404).send({ error: "not_found" });
     return reply.header("content-type", row.image_type ?? "image/jpeg").header("cache-control", "private, max-age=86400").send(row.image);
   });
