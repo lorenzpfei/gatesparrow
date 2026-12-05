@@ -289,4 +289,11 @@ create table resolution_cache (
 );
 `,
   },
+  {
+    name: "019_live_activity_start_retry",
+    sql: `
+alter table flights add column live_activity_start_retried boolean not null default false;
+alter table flights add column live_activity_arrival_start_retried boolean not null default false;
+`,
+  },
 ];

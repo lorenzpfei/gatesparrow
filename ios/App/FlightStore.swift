@@ -40,7 +40,13 @@ final class FlightStore {
 
     func updateSettings(_ settings: BackendSettings) {
         SettingsKeychain.save(settings)
-        if settings.url != self.settings?.url {
+        if settings.url != self.settings?.url || settings.token != self.settings?.token {
+            Task {
+                for activity in Activity<FlightActivityAttributes>.activities {
+                    await activity.end(nil, dismissalPolicy: .immediate)
+                }
+            }
+            activityTokens = [:]
             OfflineCache.clear()
             flights = []
             pastFlights = []
@@ -247,18 +253,29 @@ final class FlightStore {
     func startLiveActivity(for flight: Flight) throws {
         guard let attributes = flight.attributes, let state = flight.contentState else { return }
         let activity = try Activity.request(attributes: attributes, content: ActivityContent(state: state, staleDate: nil), pushType: .token)
+        endDuplicates(of: activity)
         observe(activity)
     }
 
     func endLiveActivity(for flight: Flight) async {
         for activity in Activity<FlightActivityAttributes>.activities where activity.attributes.flightId == flight.id {
             await activity.end(nil, dismissalPolicy: .immediate)
+            try? await client?.endLiveActivity(flightId: flight.id, activityId: activity.id)
         }
-        try? await client?.endLiveActivity(flightId: flight.id)
     }
 
     func hasLocalLiveActivity(for flight: Flight) -> Bool {
-        Activity<FlightActivityAttributes>.activities.contains { $0.attributes.flightId == flight.id && $0.activityState == .active }
+        Activity<FlightActivityAttributes>.activities.contains { $0.attributes.flightId == flight.id && ($0.activityState == .active || $0.activityState == .stale) }
+    }
+
+    private func endDuplicates(of activity: Activity<FlightActivityAttributes>) {
+        let id = activity.id
+        let flightId = activity.attributes.flightId
+        Task {
+            for other in Activity<FlightActivityAttributes>.activities where other.id != id && other.attributes.flightId == flightId {
+                await other.end(nil, dismissalPolicy: .immediate)
+            }
+        }
     }
 
     func observeLiveActivities() {
@@ -270,6 +287,7 @@ final class FlightStore {
         }
         Task {
             for await activity in Activity<FlightActivityAttributes>.activityUpdates {
+                endDuplicates(of: activity)
                 observe(activity)
             }
         }
@@ -293,7 +311,7 @@ final class FlightStore {
         Task {
             for await state in activity.activityStateUpdates where state == .dismissed || state == .ended {
                 activityTokens[activity.id] = nil
-                try? await client?.endLiveActivity(flightId: flightId)
+                try? await client?.endLiveActivity(flightId: flightId, activityId: activity.id)
                 break
             }
         }

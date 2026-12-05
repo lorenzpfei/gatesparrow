@@ -1,12 +1,14 @@
 import { createPrivateKey, sign, type KeyObject } from "node:crypto";
 import http2 from "node:http2";
 
+type Environment = "sandbox" | "production";
+
 export type ApnsConfig = {
   keyId: string;
   teamId: string;
   bundleId: string;
   privateKey: string;
-  environment: "sandbox" | "production";
+  environment: Environment;
 };
 
 export type PushRequest = {
@@ -39,7 +41,7 @@ export const isDeadToken = (result: PushResult) =>
 export class Apns {
   private readonly config: ApnsConfig;
   private readonly key: KeyObject;
-  private session: http2.ClientHttp2Session | null = null;
+  private sessions: Partial<Record<Environment, http2.ClientHttp2Session>> = {};
   private token: { value: string; createdAt: number } | null = null;
 
   constructor(config: ApnsConfig) {
@@ -48,9 +50,15 @@ export class Apns {
   }
 
   async send(request: PushRequest): Promise<PushResult> {
+    const result = await this.sendTo(this.config.environment, request);
+    if (result.status !== 400 || result.reason !== "BadDeviceToken") return result;
+    return this.sendTo(this.config.environment === "production" ? "sandbox" : "production", request);
+  }
+
+  private sendTo(environment: Environment, request: PushRequest): Promise<PushResult> {
     const topic = request.pushType === "liveactivity" ? `${this.config.bundleId}.push-type.liveactivity` : this.config.bundleId;
     const body = JSON.stringify(request.payload);
-    const stream = this.connection().request({
+    const stream = this.connection(environment).request({
       ":method": "POST",
       ":path": `/3/device/${request.token}`,
       authorization: `bearer ${this.providerToken()}`,
@@ -82,18 +90,19 @@ export class Apns {
   }
 
   close() {
-    this.session?.close();
-    this.session = null;
+    for (const session of Object.values(this.sessions)) session.close();
+    this.sessions = {};
   }
 
-  private connection(): http2.ClientHttp2Session {
-    if (this.session && !this.session.closed && !this.session.destroyed) return this.session;
-    const session = http2.connect(HOSTS[this.config.environment]);
+  private connection(environment: Environment): http2.ClientHttp2Session {
+    const existing = this.sessions[environment];
+    if (existing && !existing.closed && !existing.destroyed) return existing;
+    const session = http2.connect(HOSTS[environment]);
     session.on("error", () => session.destroy());
     session.on("close", () => {
-      if (this.session === session) this.session = null;
+      if (this.sessions[environment] === session) delete this.sessions[environment];
     });
-    this.session = session;
+    this.sessions[environment] = session;
     return session;
   }
 

@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { hasLiveAirportData, lookupSchedule, resolveFlight, resolveRoute, searchWindow, type FlightRow, type Tracker } from "./tracker.ts";
+import { hasLiveAirportData, lookupSchedule, resolveRoute, searchWindow, type FlightRow, type Tracker } from "./tracker.ts";
 import { BudgetExhaustedError } from "./aeroapi.ts";
 import { buildAttributes, buildContentState } from "./domain/contentState.ts";
 import { flightDistanceKm } from "./domain/airportData.ts";
@@ -106,7 +106,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
     if (!tracker.aero) return reply.code(503).send({ error: "aeroapi_not_configured" });
     let resolution;
     try {
-      resolution = await resolveFlight(tracker.aero, request.query.ident.toUpperCase(), request.query.date, Date.now());
+      resolution = await tracker.sharedResolution(request.query.ident.toUpperCase(), request.query.date, Date.now());
     } catch (error) {
       if (error instanceof BudgetExhaustedError) return reply.code(503).send({ error: "budget_exhausted" });
       throw error;
@@ -239,7 +239,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
         : [];
       let resolution;
       try {
-        resolution = cached ? { kind: "found" as const, flights: [cached.payload] } : await resolveFlight(tracker.aero, ident, date, now);
+        resolution = cached ? { kind: "found" as const, flights: [cached.payload] } : await tracker.sharedResolution(ident, date, now);
       } catch (error) {
         if (error instanceof BudgetExhaustedError) return reply.code(503).send({ error: "budget_exhausted" });
         throw error;
@@ -357,6 +357,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
   });
 
   app.post<{ Body: { token: string } }>("/devices/push-to-start-token", { schema: { body: tokenBody } }, async (request) => {
+    await sql`update devices set push_to_start_token = null where push_to_start_token = ${request.body.token} and user_id <> ${userId(request)}`;
     await sql`insert into devices (user_id, push_to_start_token) values (${userId(request)}, ${request.body.token})
       on conflict (user_id) do update set push_to_start_token = excluded.push_to_start_token, updated_at = now()`;
     return { ok: true };
@@ -367,6 +368,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       await sql`update trip_shares set device_token = ${request.body.token} where id = ${request.access.shareId}`;
       return { ok: true };
     }
+    await sql`update devices set device_token = null where device_token = ${request.body.token} and user_id <> ${userId(request)}`;
     await sql`insert into devices (user_id, device_token) values (${userId(request)}, ${request.body.token})
       on conflict (user_id) do update set device_token = excluded.device_token, updated_at = now()`;
     return { ok: true };
@@ -395,12 +397,18 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
     },
   );
 
-  app.post<{ Params: { id: number } }>("/flights/:id/live-activity/end", { schema: { params: idParam } }, async (request, reply) => {
-    const flight = await findFlight(request.params.id, userId(request));
-    if (!flight) return reply.code(404).send({ error: "not_found" });
-    await sql`update live_activities set ended_at = now() where flight_id = ${flight.id} and ended_at is null`;
-    return { ok: true };
-  });
+  app.post<{ Params: { id: number }; Body: { activityId?: string } | undefined }>(
+    "/flights/:id/live-activity/end",
+    { schema: { params: idParam, body: { type: ["object", "null"], properties: { activityId: { type: "string", minLength: 1 } } } } },
+    async (request, reply) => {
+      const flight = await findFlight(request.params.id, userId(request));
+      if (!flight) return reply.code(404).send({ error: "not_found" });
+      const activityId = request.body?.activityId ?? null;
+      await sql`update live_activities set ended_at = now()
+        where flight_id = ${flight.id} and ended_at is null and (${activityId}::text is null or activity_id = ${activityId})`;
+      return { ok: true };
+    },
+  );
 
   registerStayRoutes(app, sql);
   registerTripRoutes(app, sql);

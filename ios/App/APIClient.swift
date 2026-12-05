@@ -229,8 +229,8 @@ struct APIClient {
         return try Self.decoder.decode(Flight.self, from: await send("PATCH", "flights/\(flightId)", body: body).0)
     }
 
-    func endLiveActivity(flightId: Int) async throws {
-        _ = try await send("POST", "flights/\(flightId)/live-activity/end")
+    func endLiveActivity(flightId: Int, activityId: String) async throws {
+        _ = try await send("POST", "flights/\(flightId)/live-activity/end", body: ["activityId": activityId] as [String: String])
     }
 }
 
