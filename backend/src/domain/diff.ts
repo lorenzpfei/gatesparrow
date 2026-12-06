@@ -83,6 +83,10 @@ export function alertFor(
         break;
       case "gate_origin_changed":
       case "gate_destination_changed":
+        if (event.type === "gate_origin_changed" && event.oldValue === null && event.newValue !== null && !next.snapshot.actualOut) {
+          candidates.push({ event, alert: { key: "alert.gate_origin_assigned", args: [ident, String(event.newValue)] } });
+          break;
+        }
         if (event.oldValue !== null && (event.type === "gate_destination_changed" || !next.snapshot.actualOut)) {
           const key = event.type === "gate_origin_changed" ? "alert.gate_origin_changed" : "alert.gate_destination_changed";
           candidates.push({ event, alert: { key, args: [ident, String(event.oldValue), String(event.newValue)] } });
@@ -108,7 +112,7 @@ export function alertFor(
     }
   }
 
-  const priority = ["alert.cancelled", "alert.diverted", "alert.gate_origin_changed", "alert.delayed", "alert.delay_recovered", "alert.gate_destination_changed", "alert.baggage_delivery", "alert.baggage_claim"];
+  const priority = ["alert.cancelled", "alert.diverted", "alert.gate_origin_changed", "alert.gate_origin_assigned", "alert.delayed", "alert.delay_recovered", "alert.gate_destination_changed", "alert.baggage_delivery", "alert.baggage_claim"];
   candidates.sort((a, b) => priority.indexOf(a.alert.key) - priority.indexOf(b.alert.key));
   return {
     alert: candidates[0]?.alert ?? null,

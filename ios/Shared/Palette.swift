@@ -16,6 +16,11 @@ nonisolated enum Palette {
     static let signChanged = Color(uiColor: UIColor(hex: 0xFFB020))
     static let signChangedInk = Color(uiColor: UIColor(hex: 0x2A1800))
     static let night = Color(uiColor: UIColor(hex: 0x0D1420))
+    static let globeOcean = dynamic(light: 0xC9DDF2, dark: 0x15304F)
+    static let globeLand = dynamic(light: 0xF6F3EC, dark: 0x3A4658)
+    static let globeVisited = dynamic(light: 0xF2A65A, dark: 0xE8964A)
+    static let globeStay = dynamic(light: 0x0E8A82, dark: 0x3FD1C4)
+    static let globeSelected = dynamic(light: 0xC4501F, dark: 0xFF7A45)
 
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })

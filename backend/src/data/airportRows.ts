@@ -2022,6 +2022,7 @@ export const AIRPORT_ROWS: [string, string | null, string, string, string, numbe
   ["ISN", "KISN", "Williston", "Sloulin Field International Airport", "America/Chicago", 48.1779, -103.642],
   ["ISO", "KISO", "Kinston", "Kinston Regional Jetport At Stallings Field", "America/New_York", 35.3314, -77.6088],
   ["ISP", "KISP", "Islip", "Long Island Mac Arthur Airport", "America/New_York", 40.7952, -73.1002],
+  ["IST", "LTFM", "Istanbul", "Istanbul Airport", "Europe/Istanbul", 41.2753, 28.7519],
   ["ISU", "ORSU", "Sulaymaniyah", "Sulaymaniyah International Airport", "Asia/Baghdad", 35.5617, 45.3167],
   ["ISW", "KISW", "Wisconsin Rapids", "Alexander Field South Wood County Airport", "America/Chicago", 44.3603, -89.839],
   ["ITA", "SBIC", "Itaituba", "Itacoatiara Airport", "America/Boa_Vista", -3.1273, -58.4812],

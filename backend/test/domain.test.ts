@@ -222,12 +222,12 @@ describe("diff and alerts", () => {
     expect(alertFor(diff(assigned, delivering), delivering, 0, "LH1234", false).alert).toBeNull();
   });
 
-  it("does not alert on the first gate assignment", () => {
+  it("alerts when the departure gate is assigned for the first time", () => {
     const prev = observe({ ...base, gate_origin: null }, now);
     const next = observe(base, now);
     const events = diff(prev, next);
     expect(events.map((e) => e.type)).toContain("gate_origin_changed");
-    expect(alertFor(events, next, 0, "LH1234").alert).toBeNull();
+    expect(alertFor(events, next, 0, "LH1234").alert).toEqual({ key: "alert.gate_origin_assigned", args: ["LH1234", next.snapshot.gateOrigin] });
   });
 
   it("alerts once a delay reaches 15 minutes and again only after it moves by another 15", () => {

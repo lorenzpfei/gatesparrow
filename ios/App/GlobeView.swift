@@ -1,0 +1,629 @@
+import CoreLocation
+import SwiftUI
+import UIKit
+
+struct GeoPoint {
+    var lat: Double
+    var lon: Double
+
+    init(lat: Double, lon: Double) {
+        self.lat = lat
+        self.lon = lon
+    }
+
+    init(_ coordinate: CLLocationCoordinate2D) {
+        self.init(lat: coordinate.latitude * .pi / 180, lon: coordinate.longitude * .pi / 180)
+    }
+
+    init(_ v: SIMD3<Double>) {
+        self.init(lat: asin(max(-1, min(1, v.z))), lon: atan2(v.y, v.x))
+    }
+
+    var vector: SIMD3<Double> { [cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat)] }
+
+    func distanceKm(to other: GeoPoint) -> Double {
+        acos(max(-1, min(1, (vector * other.vector).sum()))) * 6371
+    }
+}
+
+private enum WorldMap {
+    struct Country {
+        let code: String
+        let rings: [[GeoPoint]]
+    }
+
+    static let countries: [Country] = {
+        struct Raw: Decodable {
+            let cc: String
+            let rings: [[Double]]
+        }
+        guard let url = Bundle.main.url(forResource: "countries", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let raw = try? JSONDecoder().decode([Raw].self, from: data)
+        else { return [] }
+        return raw.map { country in
+            Country(code: country.cc, rings: country.rings.map { flat in
+                stride(from: 0, to: flat.count - 1, by: 2).map { GeoPoint(lat: flat[$0 + 1] * .pi / 180, lon: flat[$0] * .pi / 180) }
+            })
+        }
+    }()
+}
+
+private struct Projection {
+    let center: CGPoint
+    let radius: Double
+    private let view: GeoPoint
+    private let sinLat0: Double
+    private let cosLat0: Double
+
+    init(view: GeoPoint, center: CGPoint, radius: Double) {
+        self.view = view
+        self.center = center
+        self.radius = radius
+        sinLat0 = sin(view.lat)
+        cosLat0 = cos(view.lat)
+    }
+
+    func rotated(_ p: GeoPoint) -> SIMD3<Double> {
+        let dLon = p.lon - view.lon, sinLat = sin(p.lat), cosLat = cos(p.lat), cosDLon = cos(dLon)
+        return [cosLat * sin(dLon), cosLat0 * sinLat - sinLat0 * cosLat * cosDLon, sinLat0 * sinLat + cosLat0 * cosLat * cosDLon]
+    }
+
+    func screen(_ v: SIMD3<Double>) -> CGPoint {
+        CGPoint(x: center.x + radius * v.x, y: center.y - radius * v.y)
+    }
+
+    func invert(_ point: CGPoint) -> GeoPoint? {
+        let x = (point.x - center.x) / radius, y = (center.y - point.y) / radius
+        let rho2 = x * x + y * y
+        guard rho2 <= 1 else { return nil }
+        let z = sqrt(1 - rho2)
+        return GeoPoint(lat: asin(max(-1, min(1, z * sinLat0 + y * cosLat0))), lon: view.lon + atan2(x, z * cosLat0 - y * sinLat0))
+    }
+
+    var disc: Path {
+        Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+    }
+
+    private func horizon(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> SIMD3<Double> {
+        let c = a + (b - a) * (a.z / (a.z - b.z))
+        let length = max(hypot(c.x, c.y), 1e-9)
+        return [c.x / length, c.y / length, 0]
+    }
+
+    func country(_ country: WorldMap.Country) -> Path {
+        var path = Path()
+        for ring in country.rings { self.ring(ring, into: &path) }
+        return path
+    }
+
+    private func ring(_ points: [GeoPoint], into path: inout Path) {
+        let v = points.map(rotated)
+        guard let start = v.firstIndex(where: { $0.z >= 0 }) else { return }
+        path.move(to: screen(v[start]))
+        var exit: SIMD3<Double>?
+        for k in 1...v.count {
+            let a = v[(start + k - 1) % v.count], b = v[(start + k) % v.count]
+            switch (a.z >= 0, b.z >= 0) {
+            case (true, true):
+                path.addLine(to: screen(b))
+            case (true, false):
+                let crossing = horizon(a, b)
+                path.addLine(to: screen(crossing))
+                exit = crossing
+            case (false, true):
+                let entry = horizon(a, b)
+                if let exit { limb(from: exit, to: entry, into: &path) }
+                path.addLine(to: screen(b))
+            case (false, false):
+                break
+            }
+        }
+        path.closeSubpath()
+    }
+
+    private func limb(from a: SIMD3<Double>, to b: SIMD3<Double>, into path: inout Path) {
+        let start = atan2(a.y, a.x)
+        var delta = atan2(b.y, b.x) - start
+        if delta > .pi { delta -= 2 * .pi } else if delta < -.pi { delta += 2 * .pi }
+        let steps = max(1, Int(abs(delta) / 0.08))
+        for step in 1...steps {
+            let angle = start + delta * Double(step) / Double(steps)
+            path.addLine(to: screen([cos(angle), sin(angle), 0]))
+        }
+    }
+
+    func arc(from a: GeoPoint, to b: GeoPoint) -> [[CGPoint]] {
+        let va = a.vector, vb = b.vector
+        let omega = acos(max(-1, min(1, (va * vb).sum())))
+        let steps = max(2, Int(omega / 0.02))
+        var runs: [[CGPoint]] = []
+        var current: [CGPoint] = []
+        for step in 0...steps {
+            let t = Double(step) / Double(steps)
+            let v = omega < 1e-6 ? va : (va * sin((1 - t) * omega) + vb * sin(t * omega)) / sin(omega)
+            let r = rotated(GeoPoint(v))
+            if r.z >= 0 {
+                current.append(screen(r))
+            } else if !current.isEmpty {
+                runs.append(current)
+                current = []
+            }
+        }
+        if !current.isEmpty { runs.append(current) }
+        return runs
+    }
+}
+
+struct GlobeData {
+    struct Route: Identifiable {
+        let id: String
+        let from: String
+        let to: String
+        let fromPoint: GeoPoint
+        let toPoint: GeoPoint
+        var flights: [Flight]
+    }
+
+    struct Stop: Identifiable {
+        let id: String
+        let point: GeoPoint
+        let airport: String?
+        var stays: [Stay]
+    }
+
+    let routes: [Route]
+    let stops: [Stop]
+    let visited: Set<String>
+    let flights: [Flight]
+    let stays: [Stay]
+
+    init(flights: [Flight], stays: [Stay], visited: Set<String>) {
+        var routes: [String: Route] = [:]
+        var stops: [String: Stop] = [:]
+        let flown = flights.filter { $0.state != "cancelled" }
+        for flight in flown {
+            let points = flight.airportCodes.compactMap { code in AirportDirectory.airport(code)?.geoPoint.map { (code, $0) } }
+            guard points.count == 2, points[0].0 != points[1].0 else { continue }
+            for (code, point) in points { stops[code] = Stop(id: code, point: point, airport: code, stays: []) }
+            let ordered = points[0].0 < points[1].0 ? points : points.reversed()
+            let id = "\(ordered[0].0)-\(ordered[1].0)"
+            routes[id, default: Route(id: id, from: ordered[0].0, to: ordered[1].0, fromPoint: ordered[0].1, toPoint: ordered[1].1, flights: [])].flights.append(flight)
+        }
+        for stay in stays {
+            guard let coordinate = stay.coordinate else { continue }
+            let id = "stay-\(stay.countryCode ?? "")-\(stay.city ?? stay.name)"
+            stops[id, default: Stop(id: id, point: GeoPoint(coordinate), airport: nil, stays: [])].stays.append(stay)
+        }
+        self.routes = routes.values.sorted { $0.id < $1.id }
+        self.stops = stops.values.sorted { $0.id < $1.id }
+        self.visited = visited
+        self.flights = flown
+        self.stays = stays
+    }
+
+    var initialView: GeoPoint {
+        let lat = stops.reduce(0) { $0 + $1.point.lat } / Double(max(stops.count, 1))
+        let lon = atan2(stops.reduce(0) { $0 + sin($1.point.lon) }, stops.reduce(0) { $0 + cos($1.point.lon) })
+        return GeoPoint(lat: lat, lon: lon)
+    }
+}
+
+private extension AirportInfo {
+    var geoPoint: GeoPoint? {
+        guard let lat, let lon else { return nil }
+        return GeoPoint(CLLocationCoordinate2D(latitude: lat, longitude: lon))
+    }
+}
+
+extension Flight {
+    var airportCodes: [String] {
+        [snapshot?.origin, snapshot?.destination].compactMap { $0?.iata ?? $0?.code }
+    }
+}
+
+enum GlobeSelection: Equatable {
+    case route(String)
+    case country(String)
+    case stops([String])
+}
+
+private struct GlobeRenderer {
+    let data: GlobeData
+    let projection: Projection
+    let selection: GlobeSelection?
+    var showsLabels = true
+
+    struct Marker {
+        var point: CGPoint
+        var stops: [GlobeData.Stop]
+        var isStay: Bool { stops.allSatisfy { $0.airport == nil } }
+        var label: String? {
+            let airports = stops.compactMap(\.airport)
+            return airports.count == 1 ? airports[0] : nil
+        }
+    }
+
+    var markers: [Marker] {
+        var markers: [Marker] = []
+        for stop in data.stops {
+            let v = projection.rotated(stop.point)
+            guard v.z >= 0 else { continue }
+            let point = projection.screen(v)
+            if let index = markers.firstIndex(where: { hypot($0.point.x - point.x, $0.point.y - point.y) < 14 }) {
+                markers[index].stops.append(stop)
+            } else {
+                markers.append(Marker(point: point, stops: [stop]))
+            }
+        }
+        return markers
+    }
+
+    func draw(in context: inout GraphicsContext) {
+        context.fill(projection.disc, with: .color(Palette.globeOcean))
+
+        var land = Path()
+        var scratched = Path()
+        var highlighted = Path()
+        for country in WorldMap.countries {
+            let path = projection.country(country)
+            if selection == .country(country.code), !country.code.isEmpty {
+                highlighted.addPath(path)
+            } else if data.visited.contains(country.code) {
+                scratched.addPath(path)
+            } else {
+                land.addPath(path)
+            }
+        }
+        context.fill(land, with: .color(Palette.globeLand), style: FillStyle(eoFill: true))
+        context.fill(scratched, with: .color(Palette.globeVisited), style: FillStyle(eoFill: true))
+        context.fill(highlighted, with: .color(Palette.globeSelected), style: FillStyle(eoFill: true))
+        for path in [land, scratched, highlighted] {
+            context.stroke(path, with: .color(Palette.globeOcean), lineWidth: 0.5)
+        }
+        context.stroke(projection.disc, with: .color(Palette.inkSecondary.opacity(0.3)), lineWidth: 0.5)
+
+        let selectedRoute: String? = if case .route(let id) = selection { id } else { nil }
+        for route in data.routes {
+            let isSelected = route.id == selectedRoute
+            var path = Path()
+            for run in projection.arc(from: route.fromPoint, to: route.toPoint) { path.addLines(run) }
+            context.stroke(
+                path,
+                with: .color(isSelected ? Palette.globeSelected : Palette.accent.opacity(selectedRoute == nil ? 1 : 0.4)),
+                style: StrokeStyle(lineWidth: isSelected ? 3.5 : min(1.25 + Double(route.flights.count) * 0.5, 3.5), lineCap: .round)
+            )
+        }
+
+        var labels: [CGRect] = []
+        for marker in markers {
+            let size = marker.isStay ? 10.0 : 8.0
+            let dot = Path(ellipseIn: CGRect(x: marker.point.x - size / 2, y: marker.point.y - size / 2, width: size, height: size))
+            context.fill(dot, with: .color(marker.isStay ? Palette.globeStay : Palette.accent))
+            context.stroke(dot, with: .color(Palette.globeLand), lineWidth: 1.5)
+            guard showsLabels, let label = marker.label else { continue }
+            let text = context.resolve(Text(verbatim: label).font(.caption2.weight(.semibold)).foregroundStyle(Palette.accent))
+            let textSize = text.measure(in: CGSize(width: 100, height: 20))
+            let frame = CGRect(x: marker.point.x + size / 2 + 3, y: marker.point.y - textSize.height / 2, width: textSize.width, height: textSize.height)
+            guard !labels.contains(where: { $0.intersects(frame) }), !markers.contains(where: { frame.insetBy(dx: -4, dy: -4).contains($0.point) }) else { continue }
+            labels.append(frame)
+            context.draw(text, in: frame)
+        }
+    }
+
+    func hit(at point: CGPoint) -> GlobeSelection? {
+        if let marker = markers.min(by: { distance($0.point, point) < distance($1.point, point) }), distance(marker.point, point) < 14 {
+            return .stops(marker.stops.map(\.id))
+        }
+        var nearest: (id: String, distance: Double)?
+        for route in data.routes {
+            for run in projection.arc(from: route.fromPoint, to: route.toPoint) {
+                for (a, b) in zip(run, run.dropFirst()) {
+                    let d = segmentDistance(point, a, b)
+                    if d < (nearest?.distance ?? 20) { nearest = (route.id, d) }
+                }
+            }
+        }
+        if let nearest { return .route(nearest.id) }
+        guard projection.invert(point) != nil else { return nil }
+        return WorldMap.countries
+            .first { !$0.code.isEmpty && projection.country($0).contains(point, eoFill: true) }
+            .map { .country($0.code) }
+    }
+
+    private func distance(_ a: CGPoint, _ b: CGPoint) -> Double { hypot(a.x - b.x, a.y - b.y) }
+
+    private func segmentDistance(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> Double {
+        let dx = b.x - a.x, dy = b.y - a.y
+        let length2 = dx * dx + dy * dy
+        let t = length2 == 0 ? 0 : max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length2))
+        return distance(p, CGPoint(x: a.x + t * dx, y: a.y + t * dy))
+    }
+}
+
+struct GlobePreview: View {
+    let data: GlobeData
+
+    @Namespace private var namespace
+    @State private var view: GeoPoint?
+    @State private var dragStart: GeoPoint?
+    @State private var showsFullScreen = false
+    @State private var radius = 150.0
+
+    var body: some View {
+        VStack(spacing: 8) {
+            let shownView = view ?? data.initialView
+            let shownRadius = radius
+            Canvas { context, size in
+                let projection = Projection(view: shownView, center: CGPoint(x: size.width / 2, y: size.height / 2), radius: shownRadius)
+                GlobeRenderer(data: data, projection: projection, selection: nil, showsLabels: false).draw(in: &context)
+            }
+            .frame(height: 320)
+            .onGeometryChange(for: Double.self) { min($0.size.width, $0.size.height) / 2 - 12 } action: { radius = $0 }
+            .contentShape(Rectangle())
+            .gesture(HorizontalPan { translation in
+                let start = dragStart ?? view ?? data.initialView
+                dragStart = start
+                view = GeoPoint(lat: start.lat, lon: start.lon - translation / radius)
+            } onEnd: {
+                dragStart = nil
+            })
+            .onTapGesture { showsFullScreen = true }
+            .overlay(alignment: .bottomTrailing) {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Palette.accent)
+                    .frame(width: 32, height: 32)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: Circle())
+                    .padding(.trailing, 16)
+            }
+            .matchedTransitionSource(id: "globe", in: namespace)
+            .accessibilityElement()
+            .accessibilityLabel("past.globe")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { showsFullScreen = true }
+            GlobeLegend(showsStays: data.stops.contains { $0.airport == nil })
+                .padding(.horizontal, 20)
+        }
+        .fullScreenCover(isPresented: $showsFullScreen) {
+            GlobeScreen(data: data, initialView: view ?? data.initialView)
+                .navigationTransition(.zoom(sourceID: "globe", in: namespace))
+        }
+    }
+}
+
+private struct HorizontalPan: UIGestureRecognizerRepresentable {
+    let onChange: (Double) -> Void
+    let onEnd: () -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let recognizer = UIPanGestureRecognizer()
+        recognizer.delegate = context.coordinator
+        return recognizer
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        switch recognizer.state {
+        case .changed: onChange(recognizer.translation(in: recognizer.view).x)
+        case .ended, .cancelled, .failed: onEnd()
+        default: break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+    }
+}
+
+private struct GlobeLegend: View {
+    let showsStays: Bool
+
+    var body: some View {
+        HStack(spacing: 14) {
+            item("past.airports", Circle().fill(Palette.accent))
+            if showsStays {
+                item("past.stays", Circle().fill(Palette.globeStay))
+            }
+            item("past.countries", RoundedRectangle(cornerRadius: 2).fill(Palette.globeVisited))
+        }
+        .font(.caption)
+        .foregroundStyle(Palette.inkSecondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func item(_ title: LocalizedStringKey, _ swatch: some View) -> some View {
+        HStack(spacing: 5) {
+            swatch.frame(width: 8, height: 8)
+            Text(title)
+        }
+    }
+}
+
+private struct GlobeScreen: View {
+    let data: GlobeData
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var view: GeoPoint
+    @State private var zoom = 1.0
+    @State private var dragStart: GeoPoint?
+    @State private var pinchStart: (zoom: Double, anchor: GeoPoint?)?
+    @State private var selection: GlobeSelection?
+    @State private var spin: Task<Void, Never>?
+    @State private var size = CGSize.zero
+
+    init(data: GlobeData, initialView: GeoPoint) {
+        self.data = data
+        _view = State(initialValue: initialView)
+    }
+
+    private var baseRadius: Double { max(1, min(size.width, size.height) / 2 - 16) }
+
+    private func projection(view: GeoPoint? = nil, zoom: Double? = nil) -> Projection {
+        Projection(view: view ?? self.view, center: CGPoint(x: size.width / 2, y: size.height * 0.42), radius: baseRadius * (zoom ?? self.zoom))
+    }
+
+    var body: some View {
+        let renderer = GlobeRenderer(data: data, projection: projection(), selection: selection)
+        GeometryReader { geometry in
+            Canvas { context, _ in
+                renderer.draw(in: &context)
+            }
+            .contentShape(Rectangle())
+            .gesture(rotate.simultaneously(with: magnify))
+            .simultaneousGesture(SpatialTapGesture().onEnded { value in
+                selection = GlobeRenderer(data: data, projection: projection(), selection: nil).hit(at: value.location)
+            })
+            .onChange(of: geometry.size, initial: true) { size = geometry.size }
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .ignoresSafeArea()
+        .overlay(alignment: .topLeading) {
+            Button("action.close", systemImage: "xmark") { dismiss() }
+                .labelStyle(.iconOnly)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Palette.accent)
+                .frame(width: 44, height: 44)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: Circle())
+                .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                .padding(.leading, 16)
+        }
+        .sheet(isPresented: Binding(get: { selection != nil }, set: { if !$0 { selection = nil } })) {
+            if let selection {
+                GlobeSelectionSheet(data: data, selection: selection)
+                    .presentationDetents([.fraction(0.4), .large])
+                    .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.4)))
+            }
+        }
+        .onDisappear { spin?.cancel() }
+    }
+
+    private var rotate: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                guard pinchStart == nil else { return }
+                spin?.cancel()
+                let start = dragStart ?? view
+                dragStart = start
+                view = rotated(start, by: value.translation)
+            }
+            .onEnded { value in
+                dragStart = nil
+                guard pinchStart == nil else { return }
+                coast(velocity: value.velocity)
+            }
+    }
+
+    private var magnify: some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                spin?.cancel()
+                dragStart = nil
+                let start = pinchStart ?? (zoom, projection().invert(value.startLocation))
+                pinchStart = start
+                zoom = max(1, min(10, start.zoom * value.magnification))
+                guard let anchor = start.anchor else { return }
+                for _ in 0..<2 {
+                    let current = projection()
+                    let v = current.rotated(anchor)
+                    guard v.z > 0 else { return }
+                    let point = current.screen(v)
+                    view = rotated(view, by: CGSize(width: value.startLocation.x - point.x, height: value.startLocation.y - point.y))
+                }
+            }
+            .onEnded { _ in pinchStart = nil }
+    }
+
+    private func rotated(_ start: GeoPoint, by translation: CGSize) -> GeoPoint {
+        let radius = baseRadius * zoom
+        return GeoPoint(lat: max(-1.4, min(1.4, start.lat + translation.height / radius)), lon: start.lon - translation.width / radius)
+    }
+
+    private func coast(velocity: CGSize) {
+        var velocity = velocity
+        spin = Task { @MainActor in
+            while !Task.isCancelled, hypot(velocity.width, velocity.height) > 20 {
+                try? await Task.sleep(for: .milliseconds(16))
+                view = rotated(view, by: CGSize(width: velocity.width * 0.016, height: velocity.height * 0.016))
+                velocity = CGSize(width: velocity.width * 0.9, height: velocity.height * 0.9)
+            }
+        }
+    }
+}
+
+private struct GlobeSelectionSheet: View {
+    let data: GlobeData
+    let selection: GlobeSelection
+
+    private var content: (title: String, subtitle: String?, flights: [Flight], stays: [Stay]) {
+        switch selection {
+        case .route(let id):
+            guard let route = data.routes.first(where: { $0.id == id }) else { return ("", nil, [], []) }
+            let cities = [route.from, route.to].map { AirportDirectory.airport($0)?.city ?? $0 }.joined(separator: " – ")
+            return ("\(route.from) – \(route.to)", "\(cities) · \(distance(route.fromPoint.distanceKm(to: route.toPoint)))", route.flights, [])
+        case .country(let code):
+            let flights = data.flights.filter { $0.airportCodes.contains { AirportDirectory.airport($0)?.cc == code } }
+            let stays = data.stays.filter { $0.countryCode == code }
+            let years = Set(flights.map { String($0.date.prefix(4)) } + stays.map { String($0.checkIn.prefix(4)) }).sorted()
+            let name = Locale.current.localizedString(forRegionCode: code) ?? code
+            if flights.isEmpty && stays.isEmpty {
+                return (name, String(localized: "past.globe.not_visited"), [], [])
+            }
+            let nights = stays.reduce(0) { $0 + $1.nights }
+            let subtitle = nights > 0
+                ? "\(years.joined(separator: ", ")) · \(String(localized: "past.globe.nights \(nights)"))"
+                : years.joined(separator: ", ")
+            return (name, subtitle, flights, stays)
+        case .stops(let ids):
+            let stops = data.stops.filter { ids.contains($0.id) }
+            let airports = stops.compactMap(\.airport)
+            let flights = data.flights.filter { !Set($0.airportCodes).isDisjoint(with: airports) }
+            let stays = stops.flatMap(\.stays)
+            let cities = Set(airports.compactMap { AirportDirectory.airport($0)?.city } + stays.compactMap(\.city)).sorted()
+            let title = airports.isEmpty ? cities.joined(separator: ", ") : airports.joined(separator: ", ")
+            return (title, airports.isEmpty ? nil : cities.joined(separator: ", "), flights, stays)
+        }
+    }
+
+    var body: some View {
+        let content = content
+        NavigationStack {
+            List {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: content.title)
+                        .font(.title2.bold())
+                    if let subtitle = content.subtitle {
+                        Text(verbatim: subtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(Palette.inkSecondary)
+                    }
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+                if !content.stays.isEmpty {
+                    Section("past.stays") {
+                        ForEach(content.stays.sorted { $0.checkIn > $1.checkIn }) { stay in
+                            NavigationLink(value: StayRoute(id: stay.id)) { StayRow(stay: stay) }
+                        }
+                    }
+                }
+                if !content.flights.isEmpty {
+                    Section("past.flights") {
+                        ForEach(content.flights.sorted { $0.date > $1.date }) { flight in
+                            NavigationLink(value: flight.id) { PastFlightRow(flight: flight) }
+                        }
+                    }
+                }
+            }
+            .listSectionSpacing(.compact)
+            .navigationDestination(for: Int.self) { FlightDetailView(flightId: $0) }
+            .navigationDestination(for: StayRoute.self) { StayDetailView(stayId: $0.id) }
+            .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+}

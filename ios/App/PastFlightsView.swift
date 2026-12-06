@@ -8,12 +8,13 @@ struct FlightStats {
     private(set) var distanceKm = 0.0
     private(set) var flightTime: TimeInterval = 0
     private(set) var airports = 0
-    private(set) var countries = 0
+    private(set) var countryCodes = Set<String>()
     private(set) var airlines = 0
     private(set) var longest: (route: String, km: Double)?
     private(set) var stays = 0
     private(set) var nights = 0
 
+    var countries: Int { countryCodes.count }
     var earthLaps: Double { distanceKm / Self.earthCircumferenceKm }
     var moonShare: Double { distanceKm / Self.moonDistanceKm }
 
@@ -21,7 +22,6 @@ struct FlightStats {
         let flown = all.filter { $0.state != "cancelled" }
         flights = flown.count
         var airportCodes = Set<String>()
-        var countryCodes = Set<String>()
         var airlineCodes = Set<String>()
         for flight in flown {
             let snapshot = flight.snapshot
@@ -43,7 +43,6 @@ struct FlightStats {
         stays = pastStays.count
         nights = pastStays.reduce(0) { $0 + $1.nights }
         airports = airportCodes.count
-        countries = countryCodes.count
         airlines = airlineCodes.count
     }
 }
@@ -131,7 +130,15 @@ struct PastFlightsView: View {
                     OfflineNotice(since: APIClient.cachedAt("flights/past"))
                 }
                 Section {
+                    let globe = GlobeData(flights: shown, stays: shownStays, visited: stats.countryCodes)
+                    if !globe.stops.isEmpty {
+                        GlobePreview(data: globe)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
                     DistanceSummary(stats: stats)
+                        .listRowBackground(Color.clear)
                 }
                 Section("past.overview") {
                     LabeledContent("past.flights") { Text(stats.flights, format: .number) }
@@ -178,7 +185,7 @@ struct PastFlightsView: View {
     }
 }
 
-private func distance(_ km: Double) -> String {
+func distance(_ km: Double) -> String {
     Measurement(value: km, unit: UnitLength.kilometers)
         .formatted(.measurement(width: .abbreviated, usage: .road, numberFormatStyle: .number.precision(.fractionLength(0))))
 }
@@ -186,47 +193,32 @@ private func distance(_ km: Double) -> String {
 private struct DistanceSummary: View {
     let stats: FlightStats
 
-    private var lap: Int { Int(stats.earthLaps) + 1 }
-    private var lapProgress: Double { stats.earthLaps - Double(lap - 1) }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: distance(stats.distanceKm))
-                    .font(.system(size: 40, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                Text("past.earth \(stats.earthLaps.formatted(.number.precision(.fractionLength(stats.earthLaps < 1 ? 2 : 1))))")
-                    .font(.headline)
-                Text(moonLine)
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.inkSecondary)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                ProgressView(value: lapProgress)
-                    .tint(Palette.accent)
-                HStack {
-                    Text("past.lap \(lap)")
-                    Spacer()
-                    Text(lapProgress, format: .percent.precision(.fractionLength(0)))
-                        .monospacedDigit()
-                }
-                .font(.caption)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: distance(stats.distanceKm))
+                .font(.system(size: 44, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(comparison)
+                .font(.subheadline)
                 .foregroundStyle(Palette.inkSecondary)
-            }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
     }
 
-    private var moonLine: LocalizedStringKey {
-        stats.moonShare < 1
-            ? "past.moon_share \(stats.moonShare.formatted(.percent.precision(.fractionLength(stats.moonShare < 0.01 ? 1 : 0))))"
-            : "past.moon_trips \(stats.moonShare.formatted(.number.precision(.fractionLength(1))))"
+    private var comparison: LocalizedStringKey {
+        if stats.moonShare >= 1 {
+            return "past.moon_trips \(stats.moonShare.formatted(.number.precision(.fractionLength(1))))"
+        }
+        if stats.earthLaps >= 1 {
+            return "past.earth \(stats.earthLaps.formatted(.number.precision(.fractionLength(1))))"
+        }
+        return "past.earth_share \(stats.earthLaps.formatted(.percent.precision(.fractionLength(0))))"
     }
 }
 
-private struct PastFlightRow: View {
+struct PastFlightRow: View {
     let flight: Flight
 
     var body: some View {

@@ -1284,6 +1284,40 @@
         }
       }
     },
+    "alert.gate_origin_assigned.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ departs from gate %2$@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ fliegt von Gate %2$@ ab."
+          }
+        }
+      }
+    },
+    "alert.gate_origin_assigned.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: gate %2$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: Gate %2$@"
+          }
+        }
+      }
+    },
     "alert.gate_origin_changed.body": {
       "extractionState": "manual",
       "localizations": {
@@ -3766,6 +3800,23 @@
         }
       }
     },
+    "past.earth_share %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ of one lap around the Earth"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ einer Erdumrundung"
+          }
+        }
+      }
+    },
     "past.empty.description": {
       "extractionState": "manual",
       "localizations": {
@@ -3817,19 +3868,77 @@
         }
       }
     },
-    "past.lap %lld": {
+    "past.globe": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lap %lld around the Earth"
+            "value": "Globe of your trips"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Runde %lld um die Erde"
+            "value": "Globus deiner Reisen"
+          }
+        }
+      }
+    },
+    "past.globe.nights %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld night"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld nights"
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Nacht"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Nächte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "past.globe.not_visited": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not visited yet"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nicht besucht"
           }
         }
       }
@@ -3847,23 +3956,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Längster Flug"
-          }
-        }
-      }
-    },
-    "past.moon_share %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ of the way to the Moon"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ des Wegs zum Mond"
           }
         }
       }
