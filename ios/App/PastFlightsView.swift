@@ -65,6 +65,9 @@ private struct MonthGroup: Identifiable {
 struct PastFlightsView: View {
     @Environment(FlightStore.self) private var store
     @State private var year: Int?
+    @State private var showsGlobe = false
+    @State private var globeView: GeoPoint?
+    @Namespace private var globeNamespace
 
     private var pastStays: [Stay] { store.stays.filter(\.isPast) }
 
@@ -114,6 +117,9 @@ struct PastFlightsView: View {
                 }
                 .refreshable { await store.refreshPast() }
                 .task { await store.refreshPast() }
+                .globeFullScreen(isPresented: $showsGlobe, namespace: globeNamespace, view: globeView) {
+                    GlobeData(flights: shown, stays: shownStays, visited: FlightStats(shown, stays: shownStays).countryCodes)
+                }
         }
     }
 
@@ -132,7 +138,7 @@ struct PastFlightsView: View {
                 Section {
                     let globe = GlobeData(flights: shown, stays: shownStays, visited: stats.countryCodes)
                     if !globe.stops.isEmpty {
-                        GlobePreview(data: globe)
+                        GlobePreview(data: globe, namespace: globeNamespace, view: $globeView) { showsGlobe = true }
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)

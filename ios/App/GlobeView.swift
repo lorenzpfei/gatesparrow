@@ -343,11 +343,11 @@ private struct GlobeRenderer {
 
 struct GlobePreview: View {
     let data: GlobeData
+    let namespace: Namespace.ID
+    @Binding var view: GeoPoint?
+    let open: () -> Void
 
-    @Namespace private var namespace
-    @State private var view: GeoPoint?
     @State private var dragStart: GeoPoint?
-    @State private var showsFullScreen = false
     @State private var radius = 150.0
 
     var body: some View {
@@ -368,7 +368,7 @@ struct GlobePreview: View {
             } onEnd: {
                 dragStart = nil
             })
-            .onTapGesture { showsFullScreen = true }
+            .onTapGesture(perform: open)
             .overlay(alignment: .bottomTrailing) {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .font(.footnote.weight(.semibold))
@@ -381,11 +381,17 @@ struct GlobePreview: View {
             .accessibilityElement()
             .accessibilityLabel("past.globe")
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction { showsFullScreen = true }
+            .accessibilityAction { open() }
             GlobeLegend(showsStays: data.stops.contains { $0.airport == nil })
                 .padding(.horizontal, 20)
         }
-        .fullScreenCover(isPresented: $showsFullScreen) {
+    }
+}
+
+extension View {
+    func globeFullScreen(isPresented: Binding<Bool>, namespace: Namespace.ID, view: GeoPoint?, data: @escaping () -> GlobeData) -> some View {
+        fullScreenCover(isPresented: isPresented) {
+            let data = data()
             GlobeScreen(data: data, initialView: view ?? data.initialView)
                 .navigationTransition(.zoom(sourceID: "globe", in: namespace))
         }
