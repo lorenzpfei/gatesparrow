@@ -25,6 +25,7 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: GateSparrow
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, de]
         NSSupportsLiveActivities: true
@@ -63,6 +64,7 @@ targets:
       path: Widgets/Info.plist
       properties:
         CFBundleDisplayName: GateSparrow
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, de]
         NSExtension:
@@ -86,6 +88,7 @@ targets:
       path: ShareExtension/Info.plist
       properties:
         CFBundleDisplayName: GateSparrow
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, de]
         NSExtension:
