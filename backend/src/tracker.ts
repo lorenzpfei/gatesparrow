@@ -7,7 +7,7 @@ import { Apns, isDeadToken, type PushRequest } from "./push/apns.ts";
 import { endPayload, notificationPayload, startPayload, updatePayload } from "./push/payloads.ts";
 import { normalize, delayMinutes, displayIdent, expectedOutMs, isoToMs, type AeroFlight, type FlightSnapshot } from "./domain/snapshot.ts";
 import { deriveState, isTerminal, GATE_STATUS_MAX_AGE_MS, type FlightState, type GateStatus } from "./domain/state.ts";
-import { airportArrival, airportDeparture, inArrivalWindow, inDepartureWindow } from "./airports/index.ts";
+import { airportArrival, airportDeparture, airportTerminal, inArrivalWindow, inDepartureWindow, inEarlyDepartureWindow } from "./airports/index.ts";
 import { splitIdent } from "./airports/shared.ts";
 import { scheduledAsFlight, scheduleWindow } from "./domain/schedule.ts";
 import { nextPollAt, pollInterval, shouldPollInbound, POLL_INTERVALS, type BudgetLevel } from "./domain/pollingPlan.ts";
@@ -38,6 +38,7 @@ export type FlightRow = {
   gate_status: GateStatus | null;
   gate_status_at: Date | null;
   airport_gate: string | null;
+  airport_terminal: string | null;
   checked_bags: boolean | null;
   arrival_airport_flight_id: string | null;
   arrival_belt: string | null;
@@ -74,11 +75,11 @@ const hasLiveArrivalData = (flight: FlightRow, now: number): boolean =>
 const inAirportWindow = (s: FlightSnapshot, now: number): boolean => inDepartureWindow(s, now) || inArrivalWindow(s, now);
 
 const needsAirportRefresh = (s: FlightSnapshot, flight: FlightRow, now: number): boolean =>
-  (inDepartureWindow(s, now) && !hasLiveAirportData(flight, now)) || (inArrivalWindow(s, now) && !hasLiveArrivalData(flight, now));
+  ((inDepartureWindow(s, now) || inEarlyDepartureWindow(s, now)) && !hasLiveAirportData(flight, now)) || (inArrivalWindow(s, now) && !hasLiveArrivalData(flight, now));
 
 function withAirportData(s: FlightSnapshot, flight: FlightRow, now: number): FlightSnapshot {
-  let result = s;
-  if (hasLiveAirportData(flight, now) && flight.airport_gate && !s.actualOut) result = { ...result, gateOrigin: flight.airport_gate };
+  let result = { ...s, terminalOrigin: s.terminalOrigin ?? flight.airport_terminal };
+  if (flight.airport_gate && !s.actualOut && (hasLiveAirportData(flight, now) || !s.gateOrigin)) result = { ...result, gateOrigin: flight.airport_gate };
   if (hasLiveArrivalData(flight, now)) {
     result = { ...result, baggageClaim: flight.arrival_belt ?? result.baggageClaim, arrivalExit: flight.arrival_exit, baggageDelivering: flight.baggage_delivering };
   }
@@ -137,6 +138,7 @@ export class Tracker {
   async ingest(flight: FlightRow, raw: AeroFlight, inboundRaw: AeroFlight | null, now: number): Promise<void> {
     const fetched = normalize(raw);
     if (needsAirportRefresh(fetched, flight, now)) flight = await this.refreshAirportData(flight, fetched, now);
+    if (!fetched.terminalOrigin && !flight.airport_terminal && !fetched.actualOut && !fetched.cancelled) flight = await this.fetchAirportTerminal(flight, fetched);
     const snapshot = withAirportData(fetched, flight, now);
     const previousSnapshot = await this.latestSnapshot(flight.id, "flight");
     const inbound = inboundRaw ? normalize(inboundRaw) : await this.latestSnapshot(flight.id, "inbound");
@@ -334,11 +336,23 @@ export class Tracker {
     }
   }
 
+  private async fetchAirportTerminal(flight: FlightRow, s: FlightSnapshot): Promise<FlightRow> {
+    try {
+      const terminal = await airportTerminal(flight.ident, s);
+      if (!terminal) return flight;
+      await this.sql`update flights set airport_terminal = ${terminal} where id = ${flight.id}`;
+      return { ...flight, airport_terminal: terminal };
+    } catch (error) {
+      this.log.warn({ err: error, flightId: flight.id }, "airport terminal unavailable");
+      return flight;
+    }
+  }
+
   private async refreshAirportData(flight: FlightRow, s: FlightSnapshot, now: number): Promise<FlightRow> {
     const at = new Date(now);
     let result = flight;
     try {
-      if (inDepartureWindow(s, now)) {
+      if (inDepartureWindow(s, now) || inEarlyDepartureWindow(s, now)) {
         const departure = await airportDeparture(flight.airport_flight_id, flight.ident, s);
         if (departure) {
           await this.sql`update flights set airport_flight_id = ${departure.id}, gate_status = ${departure.status}, airport_gate = ${departure.gate},

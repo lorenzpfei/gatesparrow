@@ -296,4 +296,10 @@ alter table flights add column live_activity_start_retried boolean not null defa
 alter table flights add column live_activity_arrival_start_retried boolean not null default false;
 `,
   },
+  {
+    name: "020_airport_terminal",
+    sql: `
+alter table flights add column airport_terminal text;
+`,
+  },
 ];

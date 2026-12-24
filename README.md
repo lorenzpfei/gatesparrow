@@ -71,7 +71,7 @@ A typical two-hour flight added a few days ahead costs about 90 polls plus about
 
 ### Airport data
 
-AeroAPI has no boarding status and reports gates and baggage belts with a delay, if at all. For the airports below, the backend also reads the airport's own flight board: every minute from 60 min before departure until the aircraft leaves the gate, and from 60 min before landing until 60 min after gate arrival. These calls are free and do not count against the AeroAPI budget. Airport data overrides AeroAPI while it is less than 10 minutes old. Everywhere else, and whenever an airport source fails, the app falls back to AeroAPI and estimates boarding from the departure time (starts 30 min, gate closes 15 min before), labelled as an estimate.
+AeroAPI has no boarding status and reports gates and baggage belts with a delay, if at all. For the airports below, the backend also reads the airport's own flight board: every minute from 60 min before departure until the aircraft leaves the gate, and from 60 min before landing until 60 min after gate arrival. These calls are free and do not count against the AeroAPI budget. Airport data overrides AeroAPI while it is less than 10 minutes old. When AeroAPI has no departure terminal, FRA's board fills it in at the regular AeroAPI polls, also before that window. FRA gates are read the same way from 24 h before departure. Everywhere else, and whenever an airport source fails, the app falls back to AeroAPI and estimates boarding from the departure time (starts 30 min, gate closes 15 min before), labelled as an estimate.
 
 | Airport | Source | Departure gate | Gate and boarding status | Baggage belt | Exit | Bags on the belt |
 |---|---|---|---|---|---|---|

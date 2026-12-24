@@ -180,7 +180,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       distanceKm: observation ? flightDistanceKm(observation.snapshot) : null,
       source: !tracked
         ? (flight.schedule ? { provider: "schedule", updatedAt: null } : null)
-        : hasLiveAirportData(flight, now)
+        : hasLiveAirportData(flight, now) || (flight.airport_gate && !observation?.snapshot.actualOut && observation?.snapshot.gateOrigin === flight.airport_gate)
         ? { provider: "airport", updatedAt: flight.gate_status_at }
         : { provider: "flightaware", updatedAt: (await sql<{ at: Date | null }[]>`select max(fetched_at) as at from flight_snapshots where flight_id = ${flight.id} and kind = 'flight'`)[0]?.at ?? null },
     };

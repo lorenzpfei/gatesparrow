@@ -13,7 +13,7 @@ const gateStatuses: Record<string, GateStatus> = {
 };
 
 type Direction = "departures" | "arrivals";
-type Entry = { id?: string; status?: string; gate?: string; bag?: string[]; ausgang?: string };
+type Entry = { id?: string; status?: string; gate?: string; bag?: string[]; ausgang?: string; terminal?: string };
 
 function airportFlightId(direction: Direction, ident: string, scheduled: string | null): string | null {
   const parts = splitIdent(ident);
@@ -42,6 +42,11 @@ async function findEntry(direction: Direction, idents: string[], knownId: string
 }
 
 export const frankfurt: AirportSource = {
+  gateDayAhead: true,
+  async terminal(idents: string[], s: FlightSnapshot) {
+    const found = await findEntry("departures", idents, null, s.scheduledOut);
+    return found?.entry.terminal?.trim() || null;
+  },
   async departure(idents: string[], knownId: string | null, s: FlightSnapshot) {
     const found = await findEntry("departures", idents, knownId, s.scheduledOut);
     if (!found) return null;

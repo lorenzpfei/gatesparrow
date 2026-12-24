@@ -5,6 +5,8 @@ export type DepartureData = { id: string; status: GateStatus | null; gate: strin
 export type ArrivalData = { id: string; belt: string | null; exit: string | null; baggageDelivering: boolean };
 
 export type AirportSource = {
+  gateDayAhead?: boolean;
+  terminal?: (idents: string[], s: FlightSnapshot) => Promise<string | null>;
   departure?: (idents: string[], knownId: string | null, s: FlightSnapshot) => Promise<DepartureData | null>;
   arrival?: (idents: string[], knownId: string | null, s: FlightSnapshot) => Promise<ArrivalData | null>;
 };
