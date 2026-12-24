@@ -4249,6 +4249,40 @@
         }
       }
     },
+    "route.locate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show current position"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktuelle Position zeigen"
+          }
+        }
+      }
+    },
+    "route.position_estimated": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position estimated from the flight times along the direct route."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position anhand der Flugzeiten auf der direkten Strecke geschätzt."
+          }
+        }
+      }
+    },
     "route.results_prompt": {
       "extractionState": "manual",
       "localizations": {

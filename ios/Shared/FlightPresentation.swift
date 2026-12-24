@@ -136,6 +136,19 @@ nonisolated struct FlightPresentation {
         return off...on
     }
 
+    func estimatedProgress(at now: Date, fetchedAt: Date?) -> Double? {
+        guard !isCancelled, !hasLanded else { return nil }
+        if let interval = flightInterval {
+            return min(1, max(0, now.timeIntervalSince(interval.lowerBound) / interval.upperBound.timeIntervalSince(interval.lowerBound)))
+        }
+        guard let out = departure.display, let gateArrival = arrival.display, let fetchedAt else { return nil }
+        let takeoff = Self.date(state.actualOff) ?? out.addingTimeInterval(15 * 60)
+        let landing = Self.date(state.estimatedOn) ?? gateArrival.addingTimeInterval(-10 * 60)
+        // Offline on board the last data is from before takeoff. Newer data without a takeoff means the flight is still on the ground.
+        guard state.actualOff != nil || fetchedAt < takeoff, now >= takeoff, now < landing else { return nil }
+        return now.timeIntervalSince(takeoff) / landing.timeIntervalSince(takeoff)
+    }
+
     var countdown: Countdown? {
         if isCancelled || hasLanded { return nil }
         let tone: Tone = isDelayed ? .warning : .positive

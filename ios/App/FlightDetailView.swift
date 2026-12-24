@@ -11,6 +11,10 @@ struct FlightDetailView: View {
     @State private var isEditingSeats = false
     @State private var photo: AircraftPhoto?
     @State private var isOffline = false
+    @State private var showsRoute = false
+    @State private var routeView: GeoPoint?
+    @State private var routeRadius = 0.0
+    @Namespace private var routeNamespace
 
     init(flightId: Int) {
         self.flightId = flightId
@@ -33,9 +37,19 @@ struct FlightDetailView: View {
                 seatsSection(flight)
                 departureSection(flight, p)
                 arrivalSection(flight, p)
-                if let map = FlightRouteMap(flight: flight) {
-                    Section("detail.route") {
+                if let map = FlightRouteMap(flight: flight, namespace: routeNamespace, progress: { progress(of: flight, at: $0) }, open: { view, radius in
+                    routeView = view
+                    routeRadius = radius
+                    showsRoute = true
+                }) {
+                    Section {
                         map.listRowInsets(EdgeInsets())
+                    } header: {
+                        Text("detail.route")
+                    } footer: {
+                        if progress(of: flight, at: .now) != nil {
+                            Text("route.position_estimated")
+                        }
                     }
                 }
                 if !store.isGuest {
@@ -89,8 +103,17 @@ struct FlightDetailView: View {
                 }
             }
         }
+        .globeFullScreen(isPresented: $showsRoute, namespace: routeNamespace, view: routeView, route: RouteGlobe(radius: routeRadius) { date in
+            flight.flatMap { progress(of: $0, at: date) }
+        }) {
+            GlobeData(flights: flight.map { [$0] } ?? [], stays: [], visited: [])
+        }
         .refreshable { await load() }
         .task { await load() }
+    }
+
+    private func progress(of flight: Flight, at date: Date) -> Double? {
+        flight.presentation?.estimatedProgress(at: date, fetchedAt: APIClient.cachedAt("flights/\(flightId)"))
     }
 
     private func load() async {

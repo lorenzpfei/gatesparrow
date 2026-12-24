@@ -24,6 +24,12 @@ struct GeoPoint {
     func distanceKm(to other: GeoPoint) -> Double {
         acos(max(-1, min(1, (vector * other.vector).sum()))) * 6371
     }
+
+    func interpolated(to other: GeoPoint, _ t: Double) -> GeoPoint {
+        let a = vector, b = other.vector
+        let omega = acos(max(-1, min(1, (a * b).sum())))
+        return omega < 1e-6 ? self : GeoPoint((a * sin((1 - t) * omega) + b * sin(t * omega)) / sin(omega))
+    }
 }
 
 private enum WorldMap {
@@ -52,9 +58,12 @@ private enum WorldMap {
 private struct Projection {
     let center: CGPoint
     let radius: Double
-    private let view: GeoPoint
+    let view: GeoPoint
     private let sinLat0: Double
     private let cosLat0: Double
+    private let east: SIMD3<Double>
+    private let north: SIMD3<Double>
+    private let forward: SIMD3<Double>
 
     init(view: GeoPoint, center: CGPoint, radius: Double) {
         self.view = view
@@ -62,6 +71,21 @@ private struct Projection {
         self.radius = radius
         sinLat0 = sin(view.lat)
         cosLat0 = cos(view.lat)
+        east = [-sin(view.lon), cos(view.lon), 0]
+        north = [-sinLat0 * cos(view.lon), -sinLat0 * sin(view.lon), cosLat0]
+        forward = view.vector
+    }
+
+    var webZoom: Double { log2(2 * .pi * radius / 256) }
+
+    func rotated(_ v: SIMD3<Double>) -> SIMD3<Double> {
+        [(v * east).sum(), (v * north).sum(), (v * forward).sum()]
+    }
+
+    func isVisible(_ shape: MapDetail.Shape, in size: CGSize) -> Bool {
+        let reach = hypot(max(center.x, size.width - center.x), max(center.y, size.height - center.y)) / radius
+        let angle = acos(max(-1, min(1, (shape.center * forward).sum())))
+        return angle <= asin(min(1, reach)) + shape.spread
     }
 
     func rotated(_ p: GeoPoint) -> SIMD3<Double> {
@@ -93,12 +117,11 @@ private struct Projection {
 
     func country(_ country: WorldMap.Country) -> Path {
         var path = Path()
-        for ring in country.rings { self.ring(ring, into: &path) }
+        for ring in country.rings { self.ring(ring.map(rotated), into: &path) }
         return path
     }
 
-    private func ring(_ points: [GeoPoint], into path: inout Path) {
-        let v = points.map(rotated)
+    func ring(_ v: [SIMD3<Double>], into path: inout Path) {
         guard let start = v.firstIndex(where: { $0.z >= 0 }) else { return }
         path.move(to: screen(v[start]))
         var exit: SIMD3<Double>?
@@ -134,15 +157,11 @@ private struct Projection {
     }
 
     func arc(from a: GeoPoint, to b: GeoPoint) -> [[CGPoint]] {
-        let va = a.vector, vb = b.vector
-        let omega = acos(max(-1, min(1, (va * vb).sum())))
-        let steps = max(2, Int(omega / 0.02))
+        let steps = max(2, Int(a.distanceKm(to: b) / 6371 / 0.02))
         var runs: [[CGPoint]] = []
         var current: [CGPoint] = []
         for step in 0...steps {
-            let t = Double(step) / Double(steps)
-            let v = omega < 1e-6 ? va : (va * sin((1 - t) * omega) + vb * sin(t * omega)) / sin(omega)
-            let r = rotated(GeoPoint(v))
+            let r = rotated(a.interpolated(to: b, Double(step) / Double(steps)))
             if r.z >= 0 {
                 current.append(screen(r))
             } else if !current.isEmpty {
@@ -233,6 +252,9 @@ private struct GlobeRenderer {
     let projection: Projection
     let selection: GlobeSelection?
     var showsLabels = true
+    var progress: Double?
+    var detail: MapDetail.Contents?
+    var size = CGSize.zero
 
     struct Marker {
         var point: CGPoint
@@ -262,10 +284,14 @@ private struct GlobeRenderer {
     func draw(in context: inout GraphicsContext) {
         context.fill(projection.disc, with: .color(Palette.globeOcean))
 
+        let showsFineLand = detail != nil && projection.webZoom >= 4
         var land = Path()
         var scratched = Path()
         var highlighted = Path()
-        for country in WorldMap.countries {
+        if showsFineLand, let detail {
+            for shape in detail.land where projection.isVisible(shape, in: size) { projection.ring(shape.points.map(projection.rotated), into: &land) }
+        }
+        for country in showsFineLand ? [] : WorldMap.countries {
             let path = projection.country(country)
             if selection == .country(country.code), !country.code.isEmpty {
                 highlighted.addPath(path)
@@ -281,6 +307,7 @@ private struct GlobeRenderer {
         for path in [land, scratched, highlighted] {
             context.stroke(path, with: .color(Palette.globeOcean), lineWidth: 0.5)
         }
+        if let detail { drawWater(detail, in: &context) }
         context.stroke(projection.disc, with: .color(Palette.inkSecondary.opacity(0.3)), lineWidth: 0.5)
 
         let selectedRoute: String? = if case .route(let id) = selection { id } else { nil }
@@ -308,6 +335,77 @@ private struct GlobeRenderer {
             guard !labels.contains(where: { $0.intersects(frame) }), !markers.contains(where: { frame.insetBy(dx: -4, dy: -4).contains($0.point) }) else { continue }
             labels.append(frame)
             context.draw(text, in: frame)
+        }
+
+        let plane = plane
+        if let plane { labels.append(CGRect(x: plane.point.x - 15, y: plane.point.y - 15, width: 30, height: 30)) }
+        if let detail { drawNames(detail, avoiding: labels + markers.map { CGRect(x: $0.point.x - 6, y: $0.point.y - 6, width: 12, height: 12) }, in: &context) }
+        if let plane { draw(plane, in: context) }
+    }
+
+    private var plane: (point: CGPoint, heading: Angle)? {
+        guard let progress, let route = data.routes.first, let origin = data.flights.first?.airportCodes.first else { return nil }
+        let start = origin == route.from ? route.fromPoint : route.toPoint
+        let end = origin == route.from ? route.toPoint : route.fromPoint
+        let position = projection.rotated(start.interpolated(to: end, progress))
+        guard position.z >= 0 else { return nil }
+        let behind = projection.screen(projection.rotated(start.interpolated(to: end, progress - 0.001)))
+        let ahead = projection.screen(projection.rotated(start.interpolated(to: end, progress + 0.001)))
+        return (projection.screen(position), .radians(atan2(ahead.y - behind.y, ahead.x - behind.x)))
+    }
+
+    private func draw(_ plane: (point: CGPoint, heading: Angle), in context: GraphicsContext) {
+        var context = context
+        context.translateBy(x: plane.point.x, y: plane.point.y)
+        context.rotate(by: plane.heading)
+        for (size, color) in [(30.0, Palette.globeLand), (22.0, Palette.globeSelected)] {
+            context.draw(Text(Image(systemName: "airplane")).font(.system(size: size, weight: .bold)).foregroundStyle(color), at: .zero)
+        }
+    }
+
+    private func drawWater(_ detail: MapDetail.Contents, in context: inout GraphicsContext) {
+        let zoom = projection.webZoom
+        var lakes = Path()
+        for lake in detail.lakes where lake.zoom <= zoom {
+            for ring in lake.rings where projection.isVisible(ring, in: size) { projection.ring(ring.points.map(projection.rotated), into: &lakes) }
+        }
+        context.fill(lakes, with: .color(Palette.globeOcean), style: FillStyle(eoFill: true))
+        guard zoom >= 4 else { return }
+        var rivers = Path()
+        for river in detail.rivers where river.zoom <= zoom {
+            for line in river.lines where projection.isVisible(line, in: size) {
+                for run in line.points.map(projection.rotated).split(whereSeparator: { $0.z < 0 }) { rivers.addLines(run.map(projection.screen)) }
+            }
+        }
+        context.stroke(rivers, with: .color(Palette.globeOcean), lineWidth: 1.25)
+    }
+
+    private func drawNames(_ detail: MapDetail.Contents, avoiding occupied: [CGRect], in context: inout GraphicsContext) {
+        let zoom = projection.webZoom
+        let canvas = CGRect(origin: .zero, size: size)
+        var occupied = occupied
+
+        func place(_ text: Text, at vector: SIMD3<Double>, dot: Bool) {
+            let position = projection.rotated(vector)
+            guard position.z > 0.2 else { return }
+            let point = projection.screen(position)
+            guard canvas.contains(point) else { return }
+            let resolved = context.resolve(text)
+            let textSize = resolved.measure(in: CGSize(width: 160, height: 20))
+            let frame = CGRect(x: dot ? point.x + 5 : point.x - textSize.width / 2, y: point.y - textSize.height / 2, width: textSize.width, height: textSize.height)
+            let area = dot ? frame.union(CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6)) : frame
+            guard !occupied.contains(where: { $0.intersects(area) }) else { return }
+            occupied.append(area.insetBy(dx: -4, dy: -2))
+            if dot { context.fill(Path(ellipseIn: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4)), with: .color(Palette.inkSecondary)) }
+            context.draw(resolved, in: frame)
+        }
+
+        for city in detail.cities.prefix(while: { $0.zoom <= zoom }) {
+            place(Text(verbatim: city.name).font(.caption2).foregroundStyle(Palette.accent), at: city.point, dot: true)
+        }
+        for lake in detail.lakes {
+            guard let labelZoom = lake.labelZoom, labelZoom <= zoom, let name = lake.name, let center = lake.rings.first?.center else { continue }
+            place(Text(verbatim: name).font(.caption2.italic()).foregroundStyle(Palette.inkSecondary), at: center, dot: false)
         }
     }
 
@@ -369,14 +467,7 @@ struct GlobePreview: View {
                 dragStart = nil
             })
             .onTapGesture(perform: open)
-            .overlay(alignment: .bottomTrailing) {
-                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.accent)
-                    .frame(width: 32, height: 32)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: Circle())
-                    .padding(.trailing, 16)
-            }
+            .overlay(alignment: .bottomTrailing) { ExpandIcon().padding(.trailing, 16) }
             .matchedTransitionSource(id: "globe", in: namespace)
             .accessibilityElement()
             .accessibilityLabel("past.globe")
@@ -388,30 +479,70 @@ struct GlobePreview: View {
     }
 }
 
-struct FlightRouteMap: View {
-    let route: GlobeData.Route
-    private let data: GlobeData
+struct RouteGlobe {
+    let radius: Double
+    let progress: (Date) -> Double?
+}
 
-    init?(flight: Flight) {
+struct FlightRouteMap: View {
+    let data: GlobeData
+    let namespace: Namespace.ID
+    let progress: (Date) -> Double?
+    let open: (GeoPoint, Double) -> Void
+    private let route: GlobeData.Route
+
+    @State private var rotation = 0.0
+    @State private var dragStart: Double?
+    @State private var size = CGSize(width: 360, height: 240)
+
+    init?(flight: Flight, namespace: Namespace.ID, progress: @escaping (Date) -> Double?, open: @escaping (GeoPoint, Double) -> Void) {
         data = GlobeData(flights: [flight], stays: [], visited: [])
         guard let route = data.routes.first else { return nil }
         self.route = route
+        self.namespace = namespace
+        self.progress = progress
+        self.open = open
     }
 
     var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { timeline in
+            canvas(progress: progress(timeline.date))
+        }
+        .frame(height: 240)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .contentShape(Rectangle())
+        .gesture(HorizontalPan { translation in
+            let start = dragStart ?? rotation
+            dragStart = start
+            rotation = start - translation / projection(in: size).radius
+        } onEnd: {
+            dragStart = nil
+        })
+        .onTapGesture(perform: openGlobe)
+        .overlay(alignment: .bottomTrailing) { ExpandIcon().padding(12) }
+        .matchedTransitionSource(id: "globe", in: namespace)
+        .accessibilityElement()
+        .accessibilityLabel(Text(verbatim: [route.from, route.to].map { AirportDirectory.airport($0)?.city ?? $0 }.formatted(.list(type: .and))))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { openGlobe() }
+    }
+
+    private func canvas(progress: Double?) -> some View {
         Canvas { context, size in
             let projection = projection(in: size)
-            GlobeRenderer(data: data, projection: projection, selection: nil, showsLabels: false).draw(in: &context)
-            let from = projection.screen(projection.rotated(route.fromPoint)), to = projection.screen(projection.rotated(route.toPoint))
-            for (code, point, isLeft) in [(route.from, from, from.x < to.x), (route.to, to, to.x <= from.x)] {
+            GlobeRenderer(data: data, projection: projection, selection: nil, showsLabels: false, progress: progress).draw(in: &context)
+            let from = projection.rotated(route.fromPoint), to = projection.rotated(route.toPoint)
+            for (code, position, isLeft) in [(route.from, from, from.x < to.x), (route.to, to, to.x <= from.x)] where position.z >= 0 {
+                let point = projection.screen(position)
                 let label = Text(verbatim: code).font(.caption2.weight(.semibold)).foregroundStyle(Palette.accent)
                 context.draw(label, at: CGPoint(x: point.x + (isLeft ? -8 : 8), y: point.y), anchor: isLeft ? .trailing : .leading)
             }
         }
-        .frame(height: 240)
-        .accessibilityElement()
-        .accessibilityLabel(Text(verbatim: [route.from, route.to].map { AirportDirectory.airport($0)?.city ?? $0 }.formatted(.list(type: .and))))
-        .accessibilityAddTraits(.isImage)
+    }
+
+    private func openGlobe() {
+        let projection = projection(in: size)
+        open(projection.view, projection.radius)
     }
 
     private func projection(in size: CGSize) -> Projection {
@@ -429,15 +560,26 @@ struct FlightRouteMap: View {
         let fitted = min((size.width - 96) / max(maxX - minX, 1e-6), (size.height - 56) / max(maxY - minY, 1e-6))
         let radius = min(fitted, min(size.width, size.height) * 7.5)
         let center = CGPoint(x: size.width / 2 - radius * (minX + maxX) / 2, y: size.height / 2 - radius * (minY + maxY) / 2)
+        view.lon += rotation
         return Projection(view: view, center: center, radius: radius)
     }
 }
 
+private struct ExpandIcon: View {
+    var body: some View {
+        Image(systemName: "arrow.up.left.and.arrow.down.right")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Palette.accent)
+            .frame(width: 32, height: 32)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: Circle())
+    }
+}
+
 extension View {
-    func globeFullScreen(isPresented: Binding<Bool>, namespace: Namespace.ID, view: GeoPoint?, data: @escaping () -> GlobeData) -> some View {
+    func globeFullScreen(isPresented: Binding<Bool>, namespace: Namespace.ID, view: GeoPoint?, route: RouteGlobe? = nil, data: @escaping () -> GlobeData) -> some View {
         fullScreenCover(isPresented: isPresented) {
             let data = data()
-            GlobeScreen(data: data, initialView: view ?? data.initialView)
+            GlobeScreen(data: data, initialView: view ?? data.initialView, route: route)
                 .navigationTransition(.zoom(sourceID: "globe", in: namespace))
         }
     }
@@ -508,11 +650,16 @@ private struct GlobeScreen: View {
     @State private var spin: Task<Void, Never>?
     @State private var size = CGSize.zero
 
-    init(data: GlobeData, initialView: GeoPoint) {
+    @State private var detail: MapDetail.Contents?
+    private let route: RouteGlobe?
+
+    init(data: GlobeData, initialView: GeoPoint, route: RouteGlobe?) {
         self.data = data
+        self.route = route
         _view = State(initialValue: initialView)
     }
 
+    private var maxZoom: Double { route == nil ? 10 : 40 }
     private var baseRadius: Double { max(1, min(size.width, size.height) / 2 - 16) }
 
     private func projection(view: GeoPoint? = nil, zoom: Double? = nil) -> Projection {
@@ -520,17 +667,25 @@ private struct GlobeScreen: View {
     }
 
     var body: some View {
-        let renderer = GlobeRenderer(data: data, projection: projection(), selection: selection)
+        let projection = projection()
         GeometryReader { geometry in
-            Canvas { context, _ in
-                renderer.draw(in: &context)
+            TimelineView(.periodic(from: .now, by: 10)) { timeline in
+                let renderer = GlobeRenderer(data: data, projection: projection, selection: selection, progress: route?.progress(timeline.date), detail: detail, size: size)
+                Canvas { context, _ in
+                    renderer.draw(in: &context)
+                }
             }
             .contentShape(Rectangle())
             .gesture(rotate.simultaneously(with: magnify))
             .simultaneousGesture(SpatialTapGesture().onEnded { value in
-                selection = GlobeRenderer(data: data, projection: projection(), selection: nil).hit(at: value.location)
+                guard route == nil else { return }
+                selection = GlobeRenderer(data: data, projection: self.projection(), selection: nil).hit(at: value.location)
             })
-            .onChange(of: geometry.size, initial: true) { size = geometry.size }
+            .onChange(of: geometry.size, initial: true) {
+                let isFirst = size == .zero
+                size = geometry.size
+                if isFirst, let route { zoom = max(1, min(maxZoom, route.radius / baseRadius)) }
+            }
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .ignoresSafeArea()
@@ -544,6 +699,34 @@ private struct GlobeScreen: View {
                 .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
                 .padding(.leading, 16)
         }
+        .overlay(alignment: .topTrailing) {
+            if route?.progress(.now) != nil {
+                Button("route.locate", systemImage: "location.fill", action: showPlane)
+                    .labelStyle(.iconOnly)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Palette.accent)
+                    .frame(width: 44, height: 44)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: Circle())
+                    .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                    .padding(.trailing, 16)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if route?.progress(.now) != nil {
+                Text("route.position_estimated")
+                    .font(.caption)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Palette.inkSecondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, 16)
+            }
+        }
+        .task {
+            guard route != nil else { return }
+            detail = await Task.detached { MapDetail.contents }.value
+        }
         .sheet(isPresented: Binding(get: { selection != nil }, set: { if !$0 { selection = nil } })) {
             if let selection {
                 GlobeSelectionSheet(data: data, selection: selection)
@@ -552,6 +735,14 @@ private struct GlobeScreen: View {
             }
         }
         .onDisappear { spin?.cancel() }
+    }
+
+    private func showPlane() {
+        guard let progress = route?.progress(.now), let line = data.routes.first else { return }
+        spin?.cancel()
+        let isForward = data.flights.first?.airportCodes.first == line.from
+        view = line.fromPoint.interpolated(to: line.toPoint, isForward ? progress : 1 - progress)
+        zoom = max(zoom, 12)
     }
 
     private var rotate: some Gesture {
@@ -577,7 +768,7 @@ private struct GlobeScreen: View {
                 dragStart = nil
                 let start = pinchStart ?? (zoom, projection().invert(value.startLocation))
                 pinchStart = start
-                zoom = max(1, min(10, start.zoom * value.magnification))
+                zoom = max(1, min(maxZoom, start.zoom * value.magnification))
                 guard let anchor = start.anchor else { return }
                 for _ in 0..<2 {
                     let current = projection()
