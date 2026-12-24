@@ -33,6 +33,11 @@ struct FlightDetailView: View {
                 seatsSection(flight)
                 departureSection(flight, p)
                 arrivalSection(flight, p)
+                if let map = FlightRouteMap(flight: flight) {
+                    Section("detail.route") {
+                        map.listRowInsets(EdgeInsets())
+                    }
+                }
                 if !store.isGuest {
                     liveActivitySection(flight)
                 }

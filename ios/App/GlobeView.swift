@@ -388,6 +388,51 @@ struct GlobePreview: View {
     }
 }
 
+struct FlightRouteMap: View {
+    let route: GlobeData.Route
+    private let data: GlobeData
+
+    init?(flight: Flight) {
+        data = GlobeData(flights: [flight], stays: [], visited: [])
+        guard let route = data.routes.first else { return nil }
+        self.route = route
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let projection = projection(in: size)
+            GlobeRenderer(data: data, projection: projection, selection: nil, showsLabels: false).draw(in: &context)
+            let from = projection.screen(projection.rotated(route.fromPoint)), to = projection.screen(projection.rotated(route.toPoint))
+            for (code, point, isLeft) in [(route.from, from, from.x < to.x), (route.to, to, to.x <= from.x)] {
+                let label = Text(verbatim: code).font(.caption2.weight(.semibold)).foregroundStyle(Palette.accent)
+                context.draw(label, at: CGPoint(x: point.x + (isLeft ? -8 : 8), y: point.y), anchor: isLeft ? .trailing : .leading)
+            }
+        }
+        .frame(height: 240)
+        .accessibilityElement()
+        .accessibilityLabel(Text(verbatim: [route.from, route.to].map { AirportDirectory.airport($0)?.city ?? $0 }.formatted(.list(type: .and))))
+        .accessibilityAddTraits(.isImage)
+    }
+
+    private func projection(in size: CGSize) -> Projection {
+        let sum = route.fromPoint.vector + route.toPoint.vector
+        let length = (sum * sum).sum().squareRoot()
+        var view = length < 1e-3 ? route.fromPoint : GeoPoint(sum / length)
+        // Seen from straight above its midpoint a great circle looks like a straight line, so look from closer to the equator.
+        let halfAngle = acos(min(1, length / 2))
+        let tilt = max(0, min(abs(view.lat) * 0.5 * min(1, halfAngle / 0.75), 1.35 - halfAngle))
+        view.lat -= view.lat < 0 ? -tilt : tilt
+
+        let points = Projection(view: view, center: .zero, radius: 1).arc(from: route.fromPoint, to: route.toPoint).joined()
+        let minX = points.map(\.x).min() ?? 0, maxX = points.map(\.x).max() ?? 0
+        let minY = points.map(\.y).min() ?? 0, maxY = points.map(\.y).max() ?? 0
+        let fitted = min((size.width - 96) / max(maxX - minX, 1e-6), (size.height - 56) / max(maxY - minY, 1e-6))
+        let radius = min(fitted, min(size.width, size.height) * 7.5)
+        let center = CGPoint(x: size.width / 2 - radius * (minX + maxX) / 2, y: size.height / 2 - radius * (minY + maxY) / 2)
+        return Projection(view: view, center: center, radius: radius)
+    }
+}
+
 extension View {
     func globeFullScreen(isPresented: Binding<Bool>, namespace: Namespace.ID, view: GeoPoint?, data: @escaping () -> GlobeData) -> some View {
         fullScreenCover(isPresented: isPresented) {

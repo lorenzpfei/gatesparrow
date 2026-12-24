@@ -2389,6 +2389,23 @@
         }
       }
     },
+    "detail.route": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Route"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Route"
+          }
+        }
+      }
+    },
     "detail.scheduled": {
       "extractionState": "manual",
       "localizations": {
