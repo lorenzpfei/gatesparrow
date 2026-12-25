@@ -134,9 +134,9 @@ private struct WatchView: View {
             VStack(alignment: .trailing, spacing: 0) {
                 caption(Text(verbatim: flight.attributes.destinationIata))
                 Text(localTime(landing, in: flight.arrival.timeZone))
-                    .font(.system(size: 17, weight: .bold, design: .rounded))
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.5)
                     .foregroundStyle(flight.arrival.tone.color)
             }
         } else if let sign = flight.sign {
