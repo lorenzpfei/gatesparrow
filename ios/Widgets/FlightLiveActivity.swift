@@ -73,34 +73,73 @@ private struct ActivityContentView: View {
 private struct WatchView: View {
     let flight: FlightPresentation
     let isStale: Bool
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+
+    private var isInFlight: Bool { flight.flightInterval != nil && !flight.hasLanded }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
-                AirlineMark(code: flight.airlineCode, size: 14)
-                Text(flight.attributes.ident).font(.caption2.weight(.semibold))
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                leading.layoutPriority(1)
+                Spacer(minLength: 0)
+                trailing
             }
-            HStack(alignment: .center) {
-                if let countdown = flight.countdown {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(countdown.label).font(.caption2).foregroundStyle(Palette.inkSecondary)
-                        CountdownText(target: countdown.target, fontSize: 22)
-                    }
-                } else {
-                    Text(flight.status).font(.headline).foregroundStyle(flight.isCancelled ? Palette.critical : Palette.accent)
-                }
-                Spacer(minLength: 4)
-                if let sign = flight.sign {
-                    SignView(sign: sign, size: .compact)
-                }
-            }
-            if flight.flightInterval != nil, !flight.hasLanded {
-                RouteLine(flight: flight)
+            if isInFlight, !isStale, !flight.isAssumed {
+                RouteLine(flight: flight).padding(.vertical, 5)
             } else {
-                FlightNote(flight: flight, isStale: isStale).font(.caption2).lineLimit(1).minimumScaleFactor(0.8)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        note.fixedSize()
+                        Spacer(minLength: 0)
+                        if !flight.hasLeftGate, let seats = flight.state.seats {
+                            Text(verbatim: seats).fontWeight(.semibold).foregroundStyle(Palette.inkSecondary).fixedSize()
+                        }
+                    }
+                    note.minimumScaleFactor(0.7)
+                }
+                .font(.system(size: 12))
             }
         }
-        .padding(10)
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .dynamicTypeSize(.large)
+    }
+
+    private var note: some View { FlightNote(flight: flight, isStale: isStale) }
+
+    private func caption(_ text: Text) -> some View {
+        text.font(.system(size: 12)).foregroundStyle(Palette.inkSecondary)
+    }
+
+    private var leading: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let countdown = flight.countdown {
+                caption(Text(countdown.label))
+                CountdownText(target: countdown.target, fontSize: 20)
+            } else {
+                caption(Text(verbatim: flight.attributes.ident))
+                Text(flight.status)
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .foregroundStyle(flight.isCancelled ? Palette.critical : Palette.accent)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var trailing: some View {
+        if isInFlight, let landing = flight.arrival.display {
+            VStack(alignment: .trailing, spacing: 0) {
+                caption(Text(verbatim: flight.attributes.destinationIata))
+                Text(localTime(landing, in: flight.arrival.timeZone))
+                    .font(.system(size: 17, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(flight.arrival.tone.color)
+            }
+        } else if let sign = flight.sign {
+            SignView(sign: sign, isOutlined: isLuminanceReduced)
+        }
     }
 }
 

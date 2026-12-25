@@ -50,6 +50,7 @@ struct SignView: View {
 
     let sign: FlightPresentation.Sign
     var size: Size = .regular
+    var isOutlined = false
 
     private var symbol: String {
         if sign.changed { return "arrow.left.arrow.right" }
@@ -77,13 +78,18 @@ struct SignView: View {
                 .monospacedDigit()
                 .lineLimit(1)
         }
-        .foregroundStyle(sign.changed ? Palette.signChangedInk : Palette.signInk)
+        .foregroundStyle(isOutlined ? fill : sign.changed ? Palette.signChangedInk : Palette.signInk)
         .padding(.horizontal, valueSize * 0.4)
         .padding(.vertical, valueSize * 0.15)
-        .background(sign.changed ? Palette.signChanged : Palette.sign, in: RoundedRectangle(cornerRadius: valueSize * 0.4, style: .continuous))
+        .background(isOutlined ? .clear : fill, in: shape)
+        .overlay(shape.strokeBorder(fill, lineWidth: isOutlined ? 1.5 : 0))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
     }
+
+    private var fill: Color { sign.changed ? Palette.signChanged : Palette.sign }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: valueSize * 0.4, style: .continuous) }
 
     private var accessibilityLabel: Text {
         switch sign.kind {

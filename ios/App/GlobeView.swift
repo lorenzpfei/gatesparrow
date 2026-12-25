@@ -508,7 +508,6 @@ private struct GlobeRenderer {
 
 struct GlobePreview: View {
     let data: GlobeData
-    let namespace: Namespace.ID
     @Binding var view: GeoPoint?
     let open: () -> Void
 
@@ -535,7 +534,6 @@ struct GlobePreview: View {
             })
             .onTapGesture(perform: open)
             .overlay(alignment: .bottomTrailing) { ExpandIcon().padding(.trailing, 16) }
-            .matchedTransitionSource(id: "globe", in: namespace)
             .accessibilityElement()
             .accessibilityLabel("past.globe")
             .accessibilityAddTraits(.isButton)
@@ -555,7 +553,6 @@ struct RouteGlobe {
 
 struct FlightRouteMap: View {
     let data: GlobeData
-    let namespace: Namespace.ID
     let location: DeviceLocation?
     let showsNight: Bool
     let progress: (Date) -> Double?
@@ -569,11 +566,10 @@ struct FlightRouteMap: View {
     static let height: CGFloat = 330
     private static let insets = EdgeInsets(top: 104, leading: 0, bottom: 48, trailing: 0)
 
-    init?(flight: Flight, namespace: Namespace.ID, location: DeviceLocation?, progress: @escaping (Date) -> Double?, open: @escaping (GeoPoint, Double) -> Void) {
+    init?(flight: Flight, location: DeviceLocation?, progress: @escaping (Date) -> Double?, open: @escaping (GeoPoint, Double) -> Void) {
         data = GlobeData(flights: [flight], stays: [], visited: [])
         guard let route = data.routes.first else { return nil }
         self.route = route
-        self.namespace = namespace
         self.location = location
         self.showsNight = !flight.archived
         self.progress = progress
@@ -612,7 +608,6 @@ struct FlightRouteMap: View {
         })
         .onTapGesture(perform: openGlobe)
         .overlay(alignment: .bottomTrailing) { ExpandIcon().padding(12) }
-        .matchedTransitionSource(id: "globe", in: namespace)
         .accessibilityElement()
         .accessibilityLabel(Text(verbatim: [route.from, route.to].map { AirportDirectory.airport($0)?.city ?? $0 }.formatted(.list(type: .and))))
         .accessibilityAddTraits(.isButton)
@@ -670,11 +665,10 @@ private struct ExpandIcon: View {
 }
 
 extension View {
-    func globeFullScreen(isPresented: Binding<Bool>, namespace: Namespace.ID, view: GeoPoint?, route: RouteGlobe? = nil, data: @escaping () -> GlobeData) -> some View {
+    func globeFullScreen(isPresented: Binding<Bool>, view: GeoPoint?, route: RouteGlobe? = nil, data: @escaping () -> GlobeData) -> some View {
         fullScreenCover(isPresented: isPresented) {
             let data = data()
             GlobeScreen(data: data, initialView: view ?? data.initialView, route: route)
-                .navigationTransition(.zoom(sourceID: "globe", in: namespace))
         }
     }
 }

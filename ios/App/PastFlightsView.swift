@@ -67,7 +67,6 @@ struct PastFlightsView: View {
     @State private var year: Int?
     @State private var showsGlobe = false
     @State private var globeView: GeoPoint?
-    @Namespace private var globeNamespace
 
     private var pastStays: [Stay] { store.stays.filter(\.isPast) }
 
@@ -117,7 +116,7 @@ struct PastFlightsView: View {
                 }
                 .refreshable { await store.refreshPast() }
                 .task { await store.refreshPast() }
-                .globeFullScreen(isPresented: $showsGlobe, namespace: globeNamespace, view: globeView) {
+                .globeFullScreen(isPresented: $showsGlobe, view: globeView) {
                     GlobeData(flights: shown, stays: shownStays, visited: FlightStats(shown, stays: shownStays).countryCodes)
                 }
         }
@@ -138,7 +137,7 @@ struct PastFlightsView: View {
                 Section {
                     let globe = GlobeData(flights: shown, stays: shownStays, visited: stats.countryCodes)
                     if !globe.stops.isEmpty {
-                        GlobePreview(data: globe, namespace: globeNamespace, view: $globeView) { showsGlobe = true }
+                        GlobePreview(data: globe, view: $globeView) { showsGlobe = true }
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)

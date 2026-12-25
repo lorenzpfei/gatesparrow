@@ -15,7 +15,6 @@ struct FlightDetailView: View {
     @State private var routeView: GeoPoint?
     @State private var routeRadius = 0.0
     @State private var deviceLocation = DeviceLocation()
-    @Namespace private var routeNamespace
 
     init(flightId: Int) {
         self.flightId = flightId
@@ -83,7 +82,7 @@ struct FlightDetailView: View {
                 }
             }
         }
-        .globeFullScreen(isPresented: $showsRoute, namespace: routeNamespace, view: routeView, route: RouteGlobe(radius: routeRadius, location: flight.flatMap(location), showsNight: flight?.archived == false) { date in
+        .globeFullScreen(isPresented: $showsRoute, view: routeView, route: RouteGlobe(radius: routeRadius, location: flight.flatMap(location), showsNight: flight?.archived == false) { date in
             flight.flatMap { progress(of: $0, at: date) }
         }) {
             GlobeData(flights: flight.map { [$0] } ?? [], stays: [], visited: [])
@@ -93,7 +92,7 @@ struct FlightDetailView: View {
     }
 
     private func routeMap(_ flight: Flight) -> FlightRouteMap? {
-        FlightRouteMap(flight: flight, namespace: routeNamespace, location: location(for: flight), progress: { progress(of: flight, at: $0) }, open: { view, radius in
+        FlightRouteMap(flight: flight, location: location(for: flight), progress: { progress(of: flight, at: $0) }, open: { view, radius in
             routeView = view
             routeRadius = radius
             showsRoute = true
