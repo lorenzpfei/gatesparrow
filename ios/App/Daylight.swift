@@ -8,13 +8,17 @@ struct Daylight {
     }
 
     let flight: ClosedRange<Date>
+    let origin: String
+    let timeZone: TimeZone
     let stretches: [Stretch]
 
     // From cruising altitude the horizon lies about 3 degrees lower, so the sun rises earlier and sets later than on the ground.
     private static let horizon = -4 * Double.pi / 180
 
-    init(from start: GeoPoint, to end: GeoPoint, flight: ClosedRange<Date>) {
+    init(from start: GeoPoint, to end: GeoPoint, flight: ClosedRange<Date>, origin: String, timeZone: TimeZone) {
         self.flight = flight
+        self.origin = origin
+        self.timeZone = timeZone
         let duration = flight.upperBound.timeIntervalSince(flight.lowerBound)
         var stretches: [Stretch] = []
         for minute in 0...max(1, Int(duration / 60)) {
@@ -30,11 +34,11 @@ struct Daylight {
     }
 
     init?(flight: Flight) {
-        guard let interval = flight.presentation?.expectedFlight, let origin = flight.airportCodes.first,
+        guard let presentation = flight.presentation, let interval = presentation.expectedFlight, let origin = flight.airportCodes.first,
               let route = GlobeData(flights: [flight], stays: [], visited: []).routes.first
         else { return nil }
         let isForward = origin == route.from
-        self.init(from: isForward ? route.fromPoint : route.toPoint, to: isForward ? route.toPoint : route.fromPoint, flight: interval)
+        self.init(from: isForward ? route.fromPoint : route.toPoint, to: isForward ? route.toPoint : route.fromPoint, flight: interval, origin: presentation.attributes.originIata, timeZone: presentation.departure.timeZone)
     }
 
     func isLight(at date: Date) -> Bool {
@@ -70,10 +74,13 @@ struct DaylightScrubber: View {
                 Image(systemName: isLight ? "sun.max.fill" : "moon.fill")
                     .foregroundStyle(isLight ? Palette.daylight : Palette.darkness)
                     .frame(width: 20)
-                Text(LocalizedStringKey(isLight ? "daylight.light" : "daylight.dark")).fontWeight(.semibold)
-                Text("daylight.after \(shortDuration(from: flight.lowerBound, to: shown))")
-                    .foregroundStyle(Palette.inkSecondary)
-                    .monospacedDigit()
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(Text(localTime(shown, in: daylight.timeZone)).fontWeight(.semibold)) \(Text(daylight.origin).foregroundStyle(Palette.inkSecondary))")
+                    Text(verbatim: "\(String(localized: isLight ? "daylight.light" : "daylight.dark")) · \(String(localized: "daylight.after \(shortDuration(from: flight.lowerBound, to: shown))"))")
+                        .font(.footnote)
+                        .foregroundStyle(Palette.inkSecondary)
+                }
+                .monospacedDigit()
                 Spacer(minLength: 8)
                 Button("daylight.now") { date = nil }
                     .fontWeight(.semibold)
@@ -101,7 +108,7 @@ struct DaylightScrubber: View {
             ))
             .tint(Palette.accent)
             .accessibilityLabel(Text("daylight.slider"))
-            .accessibilityValue(Text("daylight.after \(shortDuration(from: flight.lowerBound, to: shown))"))
+            .accessibilityValue(Text(verbatim: "\(localTime(shown, in: daylight.timeZone)) \(daylight.origin)"))
         }
         .padding(14)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
