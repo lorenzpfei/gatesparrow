@@ -406,9 +406,9 @@ private struct GlobeRenderer {
         let length = hypot(midnight.x, midnight.y)
         let side: SIMD3<Double> = [-midnight.y / length, midnight.x / length, 0]
         let up: SIMD3<Double> = [-midnight.z * side.y, midnight.z * side.x, midnight.x * side.y - midnight.y * side.x]
-        for step in 0..<45 {
-            let sunBelowHorizon = 0.8 + Double(step) * 0.4
-            let radius = (90 - sunBelowHorizon) * .pi / 180
+        let steps = 45
+        let rings: [Path] = (0..<steps).map { step in
+            let radius = (90 - 0.8 - Double(step) * 0.4) * .pi / 180
             let ring: [SIMD3<Double>] = (0..<120).map { index in
                 let angle = Double(index) * .pi / 60
                 let outward: SIMD3<Double> = side * cos(angle) + up * sin(angle)
@@ -417,7 +417,13 @@ private struct GlobeRenderer {
             }
             var path = Path()
             projection.ring(ring, into: &path)
-            context.fill(path, with: .color(Palette.globeNight.opacity(0.0153)))
+            return path
+        }
+        // Each band is filled once and without antialiasing, because stacked translucent fills shift the color and leave visible seams.
+        for step in 0..<steps {
+            var band = rings[step]
+            if step + 1 < steps { band.addPath(rings[step + 1]) }
+            context.fill(band, with: .color(Palette.globeNight.opacity(0.5 * Double(step + 1) / Double(steps))), style: FillStyle(eoFill: true, antialiased: false))
         }
     }
 

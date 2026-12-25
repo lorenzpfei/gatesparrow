@@ -80,13 +80,13 @@ private struct WatchView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                leading.layoutPriority(1)
+                leading.layoutPriority(flight.countdown == nil ? 0 : 1)
                 Spacer(minLength: 0)
-                trailing
+                trailing.layoutPriority(flight.countdown == nil ? 1 : 0)
             }
             if isInFlight, !isStale, !flight.isAssumed {
                 RouteLine(flight: flight).padding(.vertical, 5)
-            } else {
+            } else if !flight.isCancelled {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
                         note.fixedSize()
@@ -123,6 +123,7 @@ private struct WatchView: View {
                 Text(flight.status)
                     .font(.system(size: 16, weight: .bold, design: .rounded))
                     .foregroundStyle(flight.isCancelled ? Palette.critical : Palette.accent)
+                    .minimumScaleFactor(0.7)
             }
         }
     }
@@ -135,10 +136,11 @@ private struct WatchView: View {
                 Text(localTime(landing, in: flight.arrival.timeZone))
                     .font(.system(size: 17, weight: .bold, design: .rounded))
                     .monospacedDigit()
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(flight.arrival.tone.color)
             }
         } else if let sign = flight.sign {
-            SignView(sign: sign, isOutlined: isLuminanceReduced)
+            SignView(sign: sign, size: sign.value.count > 4 ? .compact : .regular, isOutlined: isLuminanceReduced)
         }
     }
 }
