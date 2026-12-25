@@ -32,11 +32,9 @@ struct AllTripsView: View {
         content
             .navigationTitle("trips.title")
             .toolbar {
-                if !store.isGuest {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("trip.new", systemImage: "plus") { isCreating = true }
-                            .disabled(store.client == nil)
-                    }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("trip.new", systemImage: "plus") { isCreating = true }
+                        .disabled(store.client == nil)
                 }
             }
             .refreshable { await store.refresh() }
@@ -68,10 +66,8 @@ struct AllTripsView: View {
                 ForEach(trips) { trip in
                     NavigationLink(value: TripRoute(id: trip.id)) { TripRow(contents: store.contents(of: trip)) }
                         .swipeActions {
-                            if !store.isGuest {
-                                Button("action.delete", systemImage: "trash", role: .destructive) {
-                                    Task { await store.delete(trip) }
-                                }
+                            Button(LocalizedStringKey(trip.isShared ? "trip.leave.action" : "action.delete"), systemImage: trip.isShared ? "rectangle.portrait.and.arrow.right" : "trash", role: .destructive) {
+                                Task { await store.delete(trip) }
                             }
                         }
                 }
@@ -156,12 +152,14 @@ struct TripEditorView: View {
         _emoji = State(initialValue: existing?.emoji ?? "")
     }
 
+    private var isShared: Bool { existing?.isShared == true }
+
     private var hasImage: Bool {
         pickedImage != nil || (existing?.hasImage == true && !removeImage)
     }
 
     private var preview: TripContents {
-        store.contents(of: Trip(id: existing?.id ?? -1, name: nil, startDate: StayDay.string(start), endDate: StayDay.string(end), auto: false), includingExcluded: true)
+        store.contents(of: Trip(id: existing?.id ?? -1, ownerId: existing?.ownerId, shared: existing?.shared, name: nil, startDate: StayDay.string(start), endDate: StayDay.string(end), auto: false), includingExcluded: true)
     }
 
     var body: some View {
@@ -198,14 +196,14 @@ struct TripEditorView: View {
             }
             Section {
                 DatePicker("trip.start", selection: $start, displayedComponents: .date)
-                    .disabled(store.isGuest)
+                    .disabled(isShared)
                 DatePicker("trip.end", selection: $end, in: start..., displayedComponents: .date)
-                    .disabled(store.isGuest)
+                    .disabled(isShared)
             } footer: {
                 Text("trip.range_footer")
             }
             let contents = preview
-            if !store.isGuest, !contents.flights.isEmpty || !contents.stays.isEmpty {
+            if !isShared, !contents.flights.isEmpty || !contents.stays.isEmpty {
                 Section {
                     ForEach(contents.flights) { flight in
                         toggleRow(
@@ -225,9 +223,9 @@ struct TripEditorView: View {
                     Text("trip.contains_footer")
                 }
             }
-            if existing != nil, !store.isGuest {
+            if existing != nil {
                 Section {
-                    Button("trip.delete", role: .destructive) { isConfirmingDelete = true }
+                    Button(LocalizedStringKey(isShared ? "trip.leave" : "trip.delete"), role: .destructive) { isConfirmingDelete = true }
                 }
             }
             if let errorMessage {
@@ -257,8 +255,8 @@ struct TripEditorView: View {
             pickedImage = StayPhoto.uploadJPEG(image)
             removeImage = false
         }
-        .confirmationDialog("trip.delete.confirm", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
-            Button("action.delete", role: .destructive) {
+        .confirmationDialog(LocalizedStringKey(isShared ? "trip.leave.confirm" : "trip.delete.confirm"), isPresented: $isConfirmingDelete, titleVisibility: .visible) {
+            Button(LocalizedStringKey(isShared ? "trip.leave.action" : "action.delete"), role: .destructive) {
                 guard let existing else { return }
                 Task {
                     await store.delete(existing)
@@ -312,8 +310,8 @@ struct TripEditorView: View {
             name: name.trimmingCharacters(in: .whitespaces),
             startDate: StayDay.string(start),
             endDate: StayDay.string(end),
-            excludedFlightIds: store.isGuest ? existing?.excludedFlightIds ?? [] : contents.flights.map(\.id).filter(excludedFlights.contains),
-            excludedStayIds: store.isGuest ? existing?.excludedStayIds ?? [] : contents.stays.map(\.id).filter(excludedStays.contains),
+            excludedFlightIds: isShared ? existing?.excludedFlightIds ?? [] : contents.flights.map(\.id).filter(excludedFlights.contains),
+            excludedStayIds: isShared ? existing?.excludedStayIds ?? [] : contents.stays.map(\.id).filter(excludedStays.contains),
             emoji: emoji.trimmingCharacters(in: .whitespaces).nilIfEmpty,
             imageBase64: pickedImage?.base64EncodedString(),
             removeImage: removeImage
@@ -409,10 +407,10 @@ struct TripTimelineView: View {
         .toolbarTitleMenu {
             Button("trip.edit", systemImage: "pencil") { isEditing = true }
             Button("trip.ideas", systemImage: "lightbulb") { showsIdeas = true }
-            if !store.isGuest {
+            if !contents.trip.isShared {
                 Button("invite.title", systemImage: "person.badge.plus") { isSharing = true }
-                Button("trip.new", systemImage: "plus") { isCreating = true }
             }
+            Button("trip.new", systemImage: "plus") { isCreating = true }
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -449,9 +447,9 @@ struct TripTimelineView: View {
             case .idea:
                 NavigationStack { AddActivityView(trip: contents.trip, day: nil, time: nil, scheduled: false) { adding = nil } }
             case .flight:
-                AddFlightView()
+                AddFlightView(tripId: contents.trip.id)
             case .stay:
-                NavigationStack { AddStayView { adding = nil } }
+                NavigationStack { AddStayView(tripId: contents.trip.id) { adding = nil } }
             }
         }
         .sheet(item: $gap) { target in

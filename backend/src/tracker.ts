@@ -2,6 +2,7 @@ import type { FastifyBaseLogger } from "fastify";
 import type postgres from "postgres";
 import type { Sql } from "./db.ts";
 import type { Config } from "./config.ts";
+import { flightWatchers } from "./sharing.ts";
 import { AeroApi, BudgetExhaustedError, monthSpendUsd, budgetLevel, type ScheduleQuery } from "./aeroapi.ts";
 import { Apns, isDeadToken, type PushRequest } from "./push/apns.ts";
 import { endPayload, notificationPayload, startPayload, updatePayload } from "./push/payloads.ts";
@@ -13,7 +14,7 @@ import { scheduledAsFlight, scheduleWindow } from "./domain/schedule.ts";
 import { nextPollAt, pollInterval, shouldPollInbound, POLL_INTERVALS, type BudgetLevel } from "./domain/pollingPlan.ts";
 import { predictedDelayMinutes } from "./domain/inbound.ts";
 import { alertFor, diff, type Alert, type FlightEvent, type Observation } from "./domain/diff.ts";
-import { buildAttributes, buildContentState, sameDisplay, type ContentState } from "./domain/contentState.ts";
+import { buildAttributes, buildContentState, sameDisplay, NO_TRAVEL_DETAILS, type ContentState, type TravelDetails } from "./domain/contentState.ts";
 
 export type FlightRow = {
   id: number;
@@ -28,18 +29,11 @@ export type FlightRow = {
   replay: boolean;
   alerted_delay_minutes: number;
   predicted_delay_minutes: number | null;
-  live_activity_start_sent_at: Date | null;
-  live_activity_arrival_start_sent_at: Date | null;
-  live_activity_start_retried: boolean;
-  live_activity_arrival_start_retried: boolean;
-  seats: string[];
-  boarding_group: string | null;
   airport_flight_id: string | null;
   gate_status: GateStatus | null;
   gate_status_at: Date | null;
   airport_gate: string | null;
   airport_terminal: string | null;
-  checked_bags: boolean | null;
   arrival_airport_flight_id: string | null;
   arrival_belt: string | null;
   arrival_exit: string | null;
@@ -50,6 +44,7 @@ export type FlightRow = {
 
 type ActivityRow = {
   id: number;
+  user_id: number;
   activity_id: string;
   push_token: string;
   last_content_state: ContentState | null;
@@ -128,11 +123,16 @@ export class Tracker {
     };
   }
 
-  async contentState(flight: FlightRow, observation: Observation, now: number): Promise<ContentState> {
+  async travelers(flightId: number): Promise<Map<number, TravelDetails>> {
+    const rows = await this.sql<(TravelDetails & { user_id: number })[]>`select user_id, seats, boarding_group, checked_bags from flight_travelers where flight_id = ${flightId}`;
+    return new Map(rows.map((row) => [row.user_id, row]));
+  }
+
+  async previousGate(flightId: number): Promise<string | null> {
     const [change] = await this.sql<{ old_value: string }[]>`
-      select old_value from flight_events where flight_id = ${flight.id} and type = 'gate_origin_changed' and old_value <> 'null'::jsonb
+      select old_value from flight_events where flight_id = ${flightId} and type = 'gate_origin_changed' and old_value <> 'null'::jsonb
       order by id desc limit 1`;
-    return buildContentState(observation, change?.old_value ?? null, now, flight.seats, flight.boarding_group, flight.checked_bags);
+    return change?.old_value ?? null;
   }
 
   async ingest(flight: FlightRow, raw: AeroFlight, inboundRaw: AeroFlight | null, now: number): Promise<void> {
@@ -160,9 +160,8 @@ export class Tracker {
     };
 
     const events = diff(previous, next);
-    const { alert, alertedEvents, alertedDelayMinutes } = previous
-      ? alertFor(events, next, flight.alerted_delay_minutes, displayIdent(flight.ident, snapshot), flight.checked_bags)
-      : { alert: null, alertedEvents: [], alertedDelayMinutes: next.delayMinutes };
+    const alerts = (checkedBags: boolean | null) => alertFor(events, next, flight.alerted_delay_minutes, displayIdent(flight.ident, snapshot), checkedBags);
+    const { alertedEvents, alertedDelayMinutes } = previous ? alerts(null) : { alertedEvents: [], alertedDelayMinutes: next.delayMinutes };
 
     const { level } = await this.budget();
     const plannedAt = flight.replay ? null : nextPollAt(snapshot, next.state, now, level);
@@ -188,31 +187,41 @@ export class Tracker {
     });
 
     const updated = { ...flight, state: next.state };
-    const alertSent = await this.syncLiveActivity(updated, next, alert, previous?.state !== next.state, now);
+    const alertSent = await this.syncLiveActivity(updated, next, (checkedBags) => (previous ? alerts(checkedBags).alert : null), previous?.state !== next.state, now);
     if (alertSent && eventIds.length > 0) {
       await this.sql`update flight_events set pushed = true where id in ${this.sql(eventIds)}`;
     }
     if (!isTerminal(next.state)) await this.maybeStartLiveActivity(updated, next, now);
   }
 
-  async syncLiveActivity(flight: FlightRow, observation: Observation, alert: Alert | null, stateChanged: boolean, now: number): Promise<boolean> {
+  async syncLiveActivity(flight: FlightRow, observation: Observation, alertWith: (checkedBags: boolean | null) => Alert | null, stateChanged: boolean, now: number): Promise<boolean> {
     const activities = await this.activeActivities(flight.id);
-    if (activities.length === 0) return alert ? this.notify(flight.user_id, alert) : false;
-
-    const state = await this.contentState(flight, observation, now);
+    const travelers = await this.travelers(flight.id);
+    const watchers = await flightWatchers(this.sql, flight);
+    const previousGate = await this.previousGate(flight.id);
     const interval = await this.pushInterval(observation, now);
     let sent = false;
     for (const activity of activities) {
-      if (isTerminal(observation.state)) {
-        const dismissAt = observation.state === "done" ? now : null;
-        sent = (await this.pushToActivity(activity, endPayload(this.timestamp(activity, now), state, dismissAt, alert), 10, state)) || sent;
-        await this.sql`update live_activities set ended_at = now() where id = ${activity.id}`;
-        continue;
+      if (!watchers.includes(activity.user_id)) await this.endActivity(activity, now);
+    }
+    for (const userId of watchers) {
+      const traveler = travelers.get(userId) ?? NO_TRAVEL_DETAILS;
+      const alert = alertWith(traveler.checked_bags);
+      const own = activities.filter((activity) => activity.user_id === userId);
+      if (own.length === 0 && alert) sent = (await this.notify(userId, alert)) || sent;
+      const state = buildContentState(observation, previousGate, now, traveler);
+      for (const activity of own) {
+        if (isTerminal(observation.state)) {
+          const dismissAt = observation.state === "done" ? now : null;
+          sent = (await this.pushToActivity(activity, endPayload(this.timestamp(activity, now), state, dismissAt, alert), 10, state)) || sent;
+          await this.sql`update live_activities set ended_at = now() where id = ${activity.id}`;
+          continue;
+        }
+        const refreshDue = now - Number(activity.last_push_timestamp) * 1000 >= interval;
+        if (!alert && !refreshDue && sameDisplay(activity.last_content_state, state)) continue;
+        const payload = updatePayload(this.timestamp(activity, now), state, now + 2 * interval, alert);
+        sent = (await this.pushToActivity(activity, payload, alert || stateChanged ? 10 : 5, state)) || sent;
       }
-      const refreshDue = now - Number(activity.last_push_timestamp) * 1000 >= interval;
-      if (!alert && !refreshDue && sameDisplay(activity.last_content_state, state)) continue;
-      const payload = updatePayload(this.timestamp(activity, now), state, now + 2 * interval, alert);
-      sent = (await this.pushToActivity(activity, payload, alert || stateChanged ? 10 : 5, state)) || sent;
     }
     return sent;
   }
@@ -222,49 +231,56 @@ export class Tracker {
     const s = observation.snapshot;
     const landing = isoToMs(s.estimatedOn) ?? isoToMs(s.scheduledOn);
     const arrival = s.actualOn !== null || (s.actualOff !== null && landing !== null && now >= landing - ARRIVAL_START_BEFORE_LANDING_MS);
-    const sentAt = arrival ? flight.live_activity_arrival_start_sent_at : flight.live_activity_start_sent_at;
-    if (sentAt) {
-      const retried = arrival ? flight.live_activity_arrival_start_retried : flight.live_activity_start_retried;
-      if (retried || now - sentAt.getTime() < START_RETRY_AFTER_MS) return;
-      if ((await this.sql`select 1 from live_activities where flight_id = ${flight.id} and started_at >= ${sentAt}`).length > 0) return;
-      if (arrival) await this.sql`update flights set live_activity_arrival_start_retried = true where id = ${flight.id}`;
-      else await this.sql`update flights set live_activity_start_retried = true where id = ${flight.id}`;
-    }
-    if (arrival && flight.checked_bags === false) return;
     if (!arrival) {
       const out = expectedOutMs(s);
       if (out === null || now < out - this.config.liveActivityStartHoursBefore * 60 * MINUTE) return;
     }
-    await this.sql`update live_activities set ended_at = now()
-      where flight_id = ${flight.id} and ended_at is null and started_at < ${new Date(now - ACTIVITY_MAX_AGE_MS)}`;
-    if ((await this.activeActivities(flight.id)).length > 0) return;
-    const [device] = await this.sql<{ push_to_start_token: string | null }[]>`select push_to_start_token from devices where user_id = ${flight.user_id}`;
-    if (!device?.push_to_start_token) return;
-    await this.startLiveActivity(flight, observation, device.push_to_start_token, now, arrival ? "arrival" : "departure");
+    for (const userId of await flightWatchers(this.sql, flight)) {
+      await this.maybeStartLiveActivityFor(userId, flight, observation, now, arrival ? "arrival" : "departure");
+    }
   }
 
-  async startLiveActivity(flight: FlightRow, observation: Observation, token: string, now: number, phase: "departure" | "arrival" = "departure"): Promise<void> {
+  private async maybeStartLiveActivityFor(userId: number, flight: FlightRow, observation: Observation, now: number, phase: "departure" | "arrival"): Promise<void> {
+    const traveler = (await this.travelers(flight.id)).get(userId);
+    if (phase === "arrival" && traveler?.checked_bags === false) return;
+    const [start] = await this.sql<{ sent_at: Date; retried: boolean }[]>`
+      select sent_at, retried from live_activity_starts where flight_id = ${flight.id} and user_id = ${userId} and phase = ${phase}`;
+    if (start) {
+      if (start.retried || now - start.sent_at.getTime() < START_RETRY_AFTER_MS) return;
+      if ((await this.sql`select 1 from live_activities where flight_id = ${flight.id} and user_id = ${userId} and started_at >= ${start.sent_at}`).length > 0) return;
+      await this.sql`update live_activity_starts set retried = true where flight_id = ${flight.id} and user_id = ${userId} and phase = ${phase}`;
+    }
+    await this.sql`update live_activities set ended_at = now()
+      where flight_id = ${flight.id} and user_id = ${userId} and ended_at is null and started_at < ${new Date(now - ACTIVITY_MAX_AGE_MS)}`;
+    if ((await this.activeActivities(flight.id)).some((activity) => activity.user_id === userId)) return;
+    const [device] = await this.sql<{ push_to_start_token: string | null }[]>`select push_to_start_token from devices where user_id = ${userId}`;
+    if (!device?.push_to_start_token) return;
+    await this.startLiveActivity(flight, userId, observation, device.push_to_start_token, now, phase);
+  }
+
+  async startLiveActivity(flight: FlightRow, userId: number, observation: Observation, token: string, now: number, phase: "departure" | "arrival" = "departure"): Promise<void> {
     if (!this.apns) throw new Error("APNs is not configured");
-    const state = await this.contentState(flight, observation, now);
+    const state = buildContentState(observation, await this.previousGate(flight.id), now, (await this.travelers(flight.id)).get(userId));
     const interval = await this.pushInterval(observation, now);
     const alertKey = phase === "arrival" ? "alert.live_activity_landing" : "alert.live_activity_started";
     const payload = startPayload(Math.floor(now / 1000), buildAttributes(flight.id, flight.ident, observation.snapshot), state, now + 2 * interval, alertKey);
     const result = await this.apns.send({ token, pushType: "liveactivity", priority: 10, payload });
-    this.log.info({ flightId: flight.id, phase, status: result.status, reason: result.reason }, "push-to-start sent");
-    if (result.status === 200 && phase === "arrival") {
-      await this.sql`update flights set live_activity_arrival_start_sent_at = now() where id = ${flight.id}`;
-    } else if (result.status === 200) {
-      await this.sql`update flights set live_activity_start_sent_at = now() where id = ${flight.id}`;
+    this.log.info({ flightId: flight.id, userId, phase, status: result.status, reason: result.reason }, "push-to-start sent");
+    if (result.status === 200) {
+      await this.sql`insert into live_activity_starts (flight_id, user_id, phase) values (${flight.id}, ${userId}, ${phase})
+        on conflict (flight_id, user_id, phase) do update set sent_at = excluded.sent_at`;
     } else if (isDeadToken(result)) {
-      await this.sql`update devices set push_to_start_token = null where user_id = ${flight.user_id}`;
+      await this.sql`update devices set push_to_start_token = null where user_id = ${userId}`;
     }
   }
 
   async endLiveActivities(flight: FlightRow, now: number): Promise<void> {
-    for (const activity of await this.activeActivities(flight.id)) {
-      await this.pushToActivity(activity, endPayload(this.timestamp(activity, now), activity.last_content_state, now, null), 10, activity.last_content_state);
-      await this.sql`update live_activities set ended_at = now() where id = ${activity.id}`;
-    }
+    for (const activity of await this.activeActivities(flight.id)) await this.endActivity(activity, now);
+  }
+
+  private async endActivity(activity: ActivityRow, now: number): Promise<void> {
+    await this.pushToActivity(activity, endPayload(this.timestamp(activity, now), activity.last_content_state, now, null), 10, activity.last_content_state);
+    await this.sql`update live_activities set ended_at = now() where id = ${activity.id}`;
   }
 
   async notify(userId: number, alert: Alert): Promise<boolean> {
@@ -284,7 +300,7 @@ export class Tracker {
 
   async activeActivities(flightId: number): Promise<ActivityRow[]> {
     return this.sql<ActivityRow[]>`
-      select id, activity_id, push_token, last_content_state, last_push_timestamp, started_at from live_activities
+      select id, user_id, activity_id, push_token, last_content_state, last_push_timestamp, started_at from live_activities
       where flight_id = ${flightId} and ended_at is null and push_token is not null`;
   }
 
@@ -387,7 +403,8 @@ export class Tracker {
     if (!previous || !next) return;
     previous.state = before.state;
     const events = diff(previous, next);
-    const { alert, alertedEvents, alertedDelayMinutes } = alertFor(events, next, flight.alerted_delay_minutes, displayIdent(flight.ident, next.snapshot), flight.checked_bags);
+    const alerts = (checkedBags: boolean | null) => alertFor(events, next, flight.alerted_delay_minutes, displayIdent(flight.ident, next.snapshot), checkedBags);
+    const { alertedEvents, alertedDelayMinutes } = alerts(null);
     const eventIds = await this.sql.begin(async (tx) => {
       const ids = await insertEvents(tx, flight.id, events, alertedEvents);
       if (JSON.stringify(next.snapshot) !== JSON.stringify(previous.snapshot)) {
@@ -397,7 +414,7 @@ export class Tracker {
         next_poll_at = ${new Date(now + GATE_STATUS_INTERVAL_MS)} where id = ${flight.id}`;
       return ids;
     });
-    const sent = await this.syncLiveActivity({ ...flight, state: next.state }, next, alert, previous.state !== next.state, now);
+    const sent = await this.syncLiveActivity({ ...flight, state: next.state }, next, (checkedBags) => alerts(checkedBags).alert, previous.state !== next.state, now);
     if (sent && eventIds.length > 0) await this.sql`update flight_events set pushed = true where id in ${this.sql(eventIds)}`;
   }
 

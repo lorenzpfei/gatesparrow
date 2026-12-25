@@ -52,9 +52,7 @@ struct FlightDetailView: View {
                         }
                     }
                 }
-                if !store.isGuest {
-                    liveActivitySection(flight)
-                }
+                liveActivitySection(flight)
                 aircraftSection(flight)
                 eventsSection(flight)
             } else if let flight {
@@ -92,6 +90,8 @@ struct FlightDetailView: View {
                     dismiss()
                 }
             }
+        } message: {
+            if flight?.shared == true { Text("shared.delete_message") }
         }
         .sheet(isPresented: $isEditingSeats) {
             if let flight {

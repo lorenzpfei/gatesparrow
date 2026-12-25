@@ -302,4 +302,52 @@ alter table flights add column live_activity_arrival_start_retried boolean not n
 alter table flights add column airport_terminal text;
 `,
   },
+  {
+    name: "021_trip_members",
+    sql: `
+alter table trip_shares add column member_user_id bigint references users (id) on delete cascade;
+create unique index trip_shares_member_idx on trip_shares (trip_id, member_user_id) where revoked_at is null;
+insert into users (name, token_hash)
+  select coalesce(s.label, 'Invited'), s.token_hash from trip_shares s join trips t on t.id = s.trip_id
+  where s.last_seen_at is not null and s.revoked_at is null and t.deleted_at is null;
+update trip_shares s set member_user_id = u.id from users u where u.token_hash = s.token_hash;
+insert into devices (user_id, device_token) select member_user_id, device_token from trip_shares where member_user_id is not null and device_token is not null;
+alter table trip_shares drop column device_token;
+
+create table flight_travelers (
+  flight_id bigint not null references flights (id) on delete cascade,
+  user_id bigint not null references users (id) on delete cascade,
+  seats text[] not null default '{}',
+  boarding_group text,
+  checked_bags boolean,
+  primary key (flight_id, user_id)
+);
+insert into flight_travelers (flight_id, user_id, seats, boarding_group, checked_bags)
+  select id, user_id, seats, boarding_group, checked_bags from flights where seats <> '{}' or boarding_group is not null or checked_bags is not null;
+alter table flights drop column seats;
+alter table flights drop column boarding_group;
+alter table flights drop column checked_bags;
+
+alter table live_activities add column user_id bigint references users (id) on delete cascade;
+update live_activities a set user_id = f.user_id from flights f where f.id = a.flight_id;
+alter table live_activities alter column user_id set not null;
+
+create table live_activity_starts (
+  flight_id bigint not null references flights (id) on delete cascade,
+  user_id bigint not null references users (id) on delete cascade,
+  phase text not null,
+  sent_at timestamptz not null default now(),
+  retried boolean not null default false,
+  primary key (flight_id, user_id, phase)
+);
+insert into live_activity_starts (flight_id, user_id, phase, sent_at, retried)
+  select id, user_id, 'departure', live_activity_start_sent_at, live_activity_start_retried from flights where live_activity_start_sent_at is not null
+  union all
+  select id, user_id, 'arrival', live_activity_arrival_start_sent_at, live_activity_arrival_start_retried from flights where live_activity_arrival_start_sent_at is not null;
+alter table flights drop column live_activity_start_sent_at;
+alter table flights drop column live_activity_start_retried;
+alter table flights drop column live_activity_arrival_start_sent_at;
+alter table flights drop column live_activity_arrival_start_retried;
+`,
+  },
 ];

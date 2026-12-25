@@ -10,6 +10,8 @@ nonisolated struct APIError: Error, LocalizedError {
         case (_, "flight_not_found"): String(localized: "error.flight_not_found")
         case (_, "flight_too_old"): String(localized: "error.flight_too_old")
         case (_, "budget_exhausted"): String(localized: "error.budget_exhausted")
+        case (_, "invite_used"): String(localized: "error.invite_used")
+        case (_, "invite_invalid"): String(localized: "error.invite_invalid")
         case (_, "aeroapi_not_configured"): String(localized: "error.aeroapi_not_configured")
         default: String(localized: "error.http \(status)")
         }
@@ -105,9 +107,14 @@ struct APIClient {
         return try Self.decoder.decode(FlightLookup.self, from: await send("GET", "routes/lookup", query: components.percentEncodedQuery).0)
     }
 
-    func addFlight(ident: String, date: String, faFlightId: String? = nil) async throws -> AddFlightResult {
-        var body = ["ident": ident, "date": date]
-        body["faFlightId"] = faFlightId
+    func addFlight(ident: String, date: String, faFlightId: String? = nil, tripId: Int? = nil) async throws -> AddFlightResult {
+        struct Body: Encodable {
+            var ident: String
+            var date: String
+            var faFlightId: String?
+            var tripId: Int?
+        }
+        let body = Body(ident: ident, date: date, faFlightId: faFlightId, tripId: tripId)
         let (data, status) = try await send("POST", "flights", body: body)
         if status == 300 {
             struct Candidates: Decodable { var candidates: [FlightCandidate] }
@@ -156,8 +163,8 @@ struct APIClient {
         _ = try await send("DELETE", "trips/\(id)")
     }
 
-    func me() async throws -> AccessInfo {
-        try await get("me")
+    func acceptShare(token: String) async throws {
+        _ = try await send("POST", "shares/accept", body: ["token": token])
     }
 
     func shares(tripId: Int) async throws -> [TripShare] {

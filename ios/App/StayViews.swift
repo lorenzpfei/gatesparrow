@@ -97,6 +97,7 @@ struct StayForm {
 
 struct StayEditorView: View {
     let existing: Stay?
+    let tripId: Int?
     let onSaved: (Stay) -> Void
     let onCancel: () -> Void
     @Environment(FlightStore.self) private var store
@@ -105,8 +106,9 @@ struct StayEditorView: View {
     @State private var errorMessage: String?
     private let initialAddress: String
 
-    init(form: StayForm, existing: Stay? = nil, onSaved: @escaping (Stay) -> Void, onCancel: @escaping () -> Void) {
+    init(form: StayForm, existing: Stay? = nil, tripId: Int? = nil, onSaved: @escaping (Stay) -> Void, onCancel: @escaping () -> Void) {
         self.existing = existing
+        self.tripId = tripId
         self.onSaved = onSaved
         self.onCancel = onCancel
         _form = State(initialValue: form)
@@ -257,7 +259,8 @@ struct StayEditorView: View {
             directions: form.directions.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
             checkInNotes: form.checkInNotes.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
             imageUrl: form.imageData == nil ? form.imageUrl : nil,
-            imageBase64: form.imageData?.base64EncodedString()
+            imageBase64: form.imageData?.base64EncodedString(),
+            tripId: tripId
         )
         do {
             let stay: Stay
@@ -281,6 +284,7 @@ struct AddStayView: View {
     private enum Phase { case link, loading, edit(StayForm) }
 
     var initialLink: String?
+    var tripId: Int?
     let onDone: () -> Void
     @Environment(FlightStore.self) private var store
     @State private var phase = Phase.link
@@ -299,7 +303,7 @@ struct AddStayView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .edit(let form):
-                StayEditorView(form: form, onSaved: { _ in onDone() }, onCancel: onDone)
+                StayEditorView(form: form, tripId: tripId, onSaved: { _ in onDone() }, onCancel: onDone)
             }
         }
         .navigationTitle("stay.add_title")
@@ -433,6 +437,8 @@ struct StayDetailView: View {
                     dismiss()
                 }
             }
+        } message: {
+            if stay?.shared == true { Text("shared.delete_message") }
         }
         .sheet(isPresented: $isEditing) {
             if let stay {

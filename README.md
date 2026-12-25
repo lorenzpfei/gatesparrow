@@ -56,6 +56,7 @@ Run locally with the production environment (`node --env-file=.env.local src/cli
 | `usage` | API calls and cost this month, per endpoint and per flight. |
 | `record <faFlightId> <file.json>` | Appends the current AeroAPI response as a frame to a scenario file (one paid call). Remove the registration before committing. |
 | `migrate` | Applies pending migrations. |
+| `invite <name> <serverUrl>` | Creates an account and prints its setup link once; an account has its own flights, stays, trips and devices and shares the AeroAPI budget. |
 
 Scenarios in `backend/fixtures/scenarios` are synthetic, modelled on the AeroAPI v4 schema: gate change through arrival, inbound delay forecast, cancellation, diversion.
 
@@ -101,22 +102,25 @@ All routes except `/health` and `/internal/tick` need `Authorization: Bearer $AP
 | `POST /flights {ident, date, faFlightId?}` | 201 with the flight, 300 with `candidates` when several flights match |
 | `GET /flights`, `GET /flights/:id` | Flight with snapshot, Live Activity `attributes`, `contentState` and great-circle `distanceKm`; detail includes events. Flights beyond the lookahead carry the schedule data with `source.provider = "schedule"` |
 | `GET /flights/past` | All finished flights, newest first, for the history tab and its statistics |
-| `PATCH /flights/:id {seats, boardingGroup?, checkedBags?}` | Stores seats (like `12A`), boarding group and whether bags were checked; seats and group appear in the Live Activity header |
+| `PATCH /flights/:id {seats, boardingGroup?, checkedBags?}` | Stores seats (like `12A`), boarding group and whether bags were checked per account, for the calling account only; seats and group appear in the Live Activity header |
 | `DELETE /flights/:id` | Ends a running Live Activity and deletes the flight |
 | `POST /stays/preview {url}` | Name, image, city, coordinates and, where the link carries them, check-in and check-out for an Airbnb or Booking.com link |
 | `GET /stays`, `POST /stays`, `PATCH /stays/:id`, `DELETE /stays/:id` | Stays (hotels, apartments) shown between flights; `POST` and `PATCH` take `imageUrl` or `imageBase64` |
 | `GET /stays/:id/image` | The stored image of a stay |
-| `GET /trips`, `POST /trips`, `PATCH /trips/:id`, `DELETE /trips/:id` | Trips; `GET` first creates or updates automatic trips from flights and stays, `PATCH` turns a trip into a manual one, `DELETE` hides it so it is not created again |
+| `GET /trips`, `POST /trips`, `PATCH /trips/:id`, `DELETE /trips/:id` | Trips; `GET` first creates or updates automatic trips from flights and stays and includes trips shared with the account with `shared: true`, `PATCH` turns a trip into a manual one, `DELETE` hides an own trip so it is not created again or leaves a shared one |
 | `POST /activities/preview {url, html?}` | Name, image, address, coordinates, opening hours and, for events, date, start time and duration from a page's schema.org data or Open Graph tags; parses `html` when the device sends the page, otherwise fetches it |
 | `GET /activities`, `POST /activities`, `PATCH /activities/:id`, `DELETE /activities/:id` | Activities of a trip; one without a date is an idea |
 | `GET /activities/:id/image` | The stored image of an activity |
-| `GET /me` | `owner` or `guest` with the shared trip's id |
-| `GET /trips/:id/shares`, `POST /trips/:id/shares {label}`, `DELETE /shares/:id` | Invite links of a trip (owner only); `POST` returns the link once |
+| `GET /me` | Always returns `owner`; kept only for app builds up to 7 that still ask for it |
+| `GET /trips/:id/shares`, `POST /trips/:id/shares {label}`, `DELETE /shares/:id` | Invite links of a trip (owner only); `POST` returns the link once, `DELETE` revokes the link and the access of whoever used it |
+| `POST /shares/accept {token}` | Adds the trip of an invite link to the calling account; returns 409 if another account already used the link |
 | `GET /join/:token` | Public page that opens the app with an invite |
 | `POST /devices/push-to-start-token {token}` | |
 | `POST /devices/device-token {token}` | Regular APNs token for alerts when no Live Activity runs |
 | `POST /flights/:id/live-activity {activityId, pushToken}` | |
 | `POST /flights/:id/live-activity/end` | |
+
+`POST /flights` and `POST /stays` take an optional `tripId`; with the id of a shared trip and a date inside it, the item goes into that trip instead of the caller's own account.
 
 ## iOS app
 
@@ -151,7 +155,9 @@ Activities are added from a link (museum, restaurant, event) or by hand. The dev
 
 Travel times between consecutive entries come from Apple Maps on the device (`MKDirections` ETA: walking below 1.5 km, public transport or else car below 40 km, car beyond) using the coordinates of activities, stays and airports (`ios/App/airports.json` carries the OpenFlights coordinates). Estimates are stored on the device, so the timeline still shows them offline. A gap shows its travel time and turns amber when the way is longer than the gap; back-to-back entries that are too far apart get a warning. The plus in a gap sorts the trip's ideas into those that fit, checking travel there and onward, duration and opening hours on that weekday, and suggests the earliest start.
 
-A trip can be shared from its title menu. The backend creates an invite link (`/join/<token>`, a small page that opens `gatesparrow://join?server=…&token=…`); the token is stored only as a SHA-256 hash and is the guest's own key. A guest sees only that trip with its activities, stays and flights and can change them, including adding flights (which uses the owner's AeroAPI budget); a guest cannot change the trip's dates or exclusions, delete it, share it, see other trips or use Live Activities. Every change by anyone sends a silent push (`content-available`) to the other devices, which refresh in the background. Revoking a link removes access immediately. Push to a guest's device uses the same APNs environment as the owner's, so both apps must be built the same way (both from Xcode for sandbox, or both via TestFlight for production).
+Every person has their own account with their own flights, stays, trips and devices; all accounts share the owner's AeroAPI budget. A trip can be shared from its title menu. The backend creates an invite link (`/join/<token>`, a small page that opens `gatesparrow://join?server=…&token=…`); the token is stored only as a SHA-256 hash. Opening the link in an app that is not set up yet creates an account and adds the trip to it. The link's token becomes that account's key, so the link must be treated like a password and sent to one person only. Opening it in an app that already has an account on the same server adds the trip to that account (`POST /shares/accept`); the link is then used up and works for nobody else.
+
+Members see the trip with its activities, stays and flights and can change them, including adding and deleting flights; they cannot change the trip's dates or exclusions, delete it or share it, and they can leave it. Members get alerts and Live Activities (push-to-start and manual) for the trip's flights. Seats, boarding group and checked bags are stored per person, so everyone enters their own, and baggage alerts follow each person's own setting. The trip's flights, stays and activities belong to the trip owner's account. Flights and stays a member adds from inside the shared trip go into that trip; items added anywhere else go into the member's own account. Every change by anyone sends a silent push (`content-available`) to the other devices, which refresh in the background. Revoking a link or leaving removes access immediately while the person keeps their account, and their running Live Activity for the trip's flights ends with the flight's next update. Push to another device uses the same APNs environment as the owner's, so the apps must be built the same way (from Xcode for sandbox, or via TestFlight for production).
 
 Links shared to the share extension that are not from Airbnb or Booking.com can be saved as an activity idea for the current trip or as a stay.
 

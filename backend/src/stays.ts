@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { Sql } from "./db.ts";
 import { USER_AGENT } from "./airports/shared.ts";
-import { guestScope, userId } from "./sharing.ts";
+import { userId, viewerId, visibility } from "./sharing.ts";
 
 export type StayPreview = {
   provider: "airbnb" | "booking" | "other";
@@ -18,6 +18,7 @@ export type StayPreview = {
 
 type StayRow = {
   id: number;
+  user_id: number;
   name: string;
   url: string | null;
   provider: string | null;
@@ -164,8 +165,10 @@ export async function downloadImage(url: string): Promise<{ data: Buffer; type: 
   }
 }
 
-const present = (row: StayRow) => ({
+const present = (row: StayRow, viewer: number) => ({
   id: row.id,
+  ownerId: row.user_id,
+  shared: row.user_id !== viewer,
   name: row.name,
   url: row.url,
   provider: row.provider,
@@ -183,7 +186,7 @@ const present = (row: StayRow) => ({
   hasImage: row.has_image,
 });
 
-const columns = (sql: Sql) => sql`id, name, url, provider, address, city, country_code, latitude, longitude, check_in, check_out, check_in_time, check_out_time, directions, check_in_notes, image is not null as has_image`;
+const columns = (sql: Sql) => sql`id, user_id, name, url, provider, address, city, country_code, latitude, longitude, check_in, check_out, check_in_time, check_out_time, directions, check_in_notes, image is not null as has_image`;
 
 type StayBody = {
   name: string;
@@ -224,6 +227,7 @@ const stayBody = {
     checkOutTime: { type: ["string", "null"], pattern: "^\\d{2}:\\d{2}$" },
     directions: { type: ["string", "null"], maxLength: 5000 },
     checkInNotes: { type: ["string", "null"], maxLength: 5000 },
+    tripId: { type: "integer" },
     imageUrl: nullableString,
     imageBase64: { type: ["string", "null"], maxLength: 4_000_000 },
   },
@@ -243,9 +247,9 @@ export function registerStayRoutes(app: FastifyInstance, sql: Sql): void {
   );
 
   app.get("/stays", async (request) => {
-    const scope = await guestScope(sql, request);
-    const rows = await sql<StayRow[]>`select ${columns(sql)} from stays where user_id = ${userId(request)} order by check_in, id`;
-    return rows.map(present).filter((stay) => !scope || scope.stayVisible(stay.id, stay.checkIn, stay.checkOut));
+    const { owners, stayVisible } = await visibility(sql, viewerId(request));
+    const rows = await sql<StayRow[]>`select ${columns(sql)} from stays where user_id = any(${owners}) order by check_in, id`;
+    return rows.map((row) => present(row, viewerId(request))).filter((stay) => stayVisible(stay.ownerId, stay.id, stay.checkIn, stay.checkOut));
   });
 
   app.post<{ Body: StayBody }>("/stays", { bodyLimit: 6_000_000, schema: { body: stayBody } }, async (request, reply) => {
@@ -258,7 +262,7 @@ export function registerStayRoutes(app: FastifyInstance, sql: Sql): void {
               ${b.latitude ?? null}, ${b.longitude ?? null}, ${b.checkIn}, ${b.checkOut}, ${b.checkInTime ?? null}, ${b.checkOutTime ?? null},
               ${b.directions?.trim() || null}, ${b.checkInNotes?.trim() || null}, ${picture?.data ?? null}, ${picture?.type ?? null})
       returning ${columns(sql)}`;
-    return reply.code(201).send(present(row!));
+    return reply.code(201).send(present(row!, viewerId(request)));
   });
 
   app.patch<{ Params: { id: number }; Body: StayBody }>("/stays/:id", { bodyLimit: 6_000_000, schema: { params: idParam, body: stayBody } }, async (request, reply) => {
@@ -274,7 +278,7 @@ export function registerStayRoutes(app: FastifyInstance, sql: Sql): void {
       where id = ${request.params.id} and user_id = ${userId(request)}
       returning ${columns(sql)}`;
     if (!row) return reply.code(404).send({ error: "not_found" });
-    return present(row);
+    return present(row, viewerId(request));
   });
 
   app.delete<{ Params: { id: number } }>("/stays/:id", { schema: { params: idParam } }, async (request, reply) => {

@@ -34,12 +34,12 @@ async function sendTestPush(flightId: number, start: boolean) {
   if (start) {
     const [device] = await tracker.sql<{ push_to_start_token: string | null }[]>`select push_to_start_token from devices where user_id = ${flight.user_id}`;
     if (!device?.push_to_start_token) throw new Error("No push-to-start token registered");
-    await tracker.startLiveActivity(flight, observation, device.push_to_start_token, now);
+    await tracker.startLiveActivity(flight, flight.user_id, observation, device.push_to_start_token, now);
     return;
   }
   if ((await tracker.activeActivities(flight.id)).length === 0) throw new Error("No active live activity for this flight");
   await tracker.sql`update live_activities set last_content_state = null where flight_id = ${flight.id} and ended_at is null`;
-  const sent = await tracker.syncLiveActivity(flight, observation, { key: "alert.test", args: [observation.snapshot.identIata ?? observation.snapshot.ident] }, false, now);
+  const sent = await tracker.syncLiveActivity(flight, observation, () => ({ key: "alert.test", args: [observation.snapshot.identIata ?? observation.snapshot.ident] }), false, now);
   print(sent ? "push sent" : "push failed, see log");
 }
 

@@ -10,6 +10,7 @@ struct AddFlightView: View {
     private enum Stage { case start, origin, destination, date, routeResults }
     private enum Chip { case origin, destination, date }
 
+    var tripId: Int?
     @Environment(FlightStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var ident = ""
@@ -106,9 +107,9 @@ struct AddFlightView: View {
             .navigationDestination(for: AddStep.self) { step in
                 switch step {
                 case .calendar:
-                    CalendarImportView()
+                    CalendarImportView(tripId: tripId)
                 case .stay:
-                    AddStayView(onDone: finish)
+                    AddStayView(tripId: tripId, onDone: finish)
                 case .trip:
                     if let addedFlight {
                         SeatEditorView(flight: addedFlight, isAddingFlight: true, onSaved: { _ in finish() }, onClose: finish)
@@ -505,7 +506,7 @@ struct AddFlightView: View {
         addingId = faFlightId ?? ""
         defer { addingId = nil }
         do {
-            let result = try await client.addFlight(ident: ident, date: date, faFlightId: faFlightId)
+            let result = try await client.addFlight(ident: ident, date: date, faFlightId: faFlightId, tripId: tripId)
             await store.refresh()
             guard case .added(let flight) = result else { return dismiss() }
             addedFlight = flight

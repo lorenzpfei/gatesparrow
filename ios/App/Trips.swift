@@ -3,6 +3,8 @@ import SwiftUI
 
 struct Trip: Decodable, Identifiable, Hashable {
     var id: Int
+    var ownerId: Int?
+    var shared: Bool?
     var name: String?
     var startDate: String
     var endDate: String
@@ -14,6 +16,12 @@ struct Trip: Decodable, Identifiable, Hashable {
 
     var displayName: String { name ?? String(localized: "trip.untitled") }
     var imageKey: String { "trip_\(id)" }
+    var isShared: Bool { shared == true }
+
+    func includes(ownerId: Int?, shared: Bool?) -> Bool {
+        isShared ? ownerId == self.ownerId : shared != true
+    }
+
     var start: Date? { StayDay.date(startDate) }
     var end: Date? { StayDay.date(endDate) }
 
@@ -21,11 +29,6 @@ struct Trip: Decodable, Identifiable, Hashable {
         guard let start, let end, end > start else { return startDate }
         return (start..<end).formatted(.interval.day().month(.abbreviated))
     }
-}
-
-struct AccessInfo: Decodable {
-    var role: String
-    var tripId: Int?
 }
 
 struct TripShare: Decodable, Identifiable {

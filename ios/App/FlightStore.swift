@@ -10,7 +10,6 @@ final class FlightStore {
     private(set) var stays: [Stay] = []
     private(set) var trips: [Trip] = []
     private(set) var activities: [TripActivity] = []
-    private(set) var access: AccessInfo?
     var pendingStayLink: PendingStayLink?
     private(set) var hasLoaded = false
     private(set) var hasLoadedPast = false
@@ -33,7 +32,6 @@ final class FlightStore {
         stays = APIClient.cached("stays") ?? []
         trips = APIClient.cached("trips") ?? []
         activities = APIClient.cached("activities") ?? []
-        access = APIClient.cached("me")
         hasLoaded = cachedFlights != nil
         hasLoadedPast = cachedPast != nil
     }
@@ -53,7 +51,6 @@ final class FlightStore {
             stays = []
             trips = []
             activities = []
-            access = nil
             hasLoaded = false
             hasLoadedPast = false
         }
@@ -71,13 +68,11 @@ final class FlightStore {
             async let loadedPast = client.pastFlights()
             async let loadedTrips = client.trips()
             async let loadedActivities = client.activities()
-            async let loadedAccess = client.me()
             flights = try await client.flights()
             stays = try await loadedStays
             pastFlights = try await loadedPast
             trips = try await loadedTrips
             activities = try await loadedActivities
-            access = try await loadedAccess
             hasLoadedPast = true
             succeeded()
             cacheDetails(client: client)
@@ -130,7 +125,7 @@ final class FlightStore {
             try await client?.deleteTrip(id: trip.id)
             trips.removeAll { $0.id == trip.id }
             activities.removeAll { $0.tripId == trip.id }
-            Task { await refreshTrips() }
+            Task { await refresh() }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -147,10 +142,27 @@ final class FlightStore {
         }
     }
 
-    var isGuest: Bool { access?.role == "guest" }
-
-    func join(_ link: JoinLink) {
+    func connect(_ link: JoinLink) {
         updateSettings(BackendSettings(baseURL: link.server, token: link.token))
+    }
+
+    enum JoinOutcome {
+        case joined, belongsToOtherAccount
+    }
+
+    func join(_ link: JoinLink) async throws -> JoinOutcome {
+        guard let client, let settings, settings.token != link.token else {
+            connect(link)
+            return .joined
+        }
+        guard settings.url?.host() == URL(string: link.server)?.host() else { return .belongsToOtherAccount }
+        do {
+            try await client.acceptShare(token: link.token)
+        } catch let error as APIError where error.code == "account_link" {
+            return .belongsToOtherAccount
+        }
+        await refresh()
+        return .joined
     }
 
     var currentTrip: Trip? {
@@ -164,13 +176,13 @@ final class FlightStore {
         let excludedFlights = includingExcluded ? [] : Set(trip.excludedFlightIds ?? [])
         let excludedStays = includingExcluded ? [] : Set(trip.excludedStayIds ?? [])
         let tripFlights = (flights + pastFlights)
-            .filter { seen.insert($0.id).inserted && trip.startDate <= $0.date && $0.date <= trip.endDate && $0.state != "cancelled" && !excludedFlights.contains($0.id) }
+            .filter { seen.insert($0.id).inserted && trip.startDate <= $0.date && $0.date <= trip.endDate && $0.state != "cancelled" && trip.includes(ownerId: $0.ownerId, shared: $0.shared) && !excludedFlights.contains($0.id) }
             .sorted { ($0.presentation?.departure.display ?? .distantFuture) < ($1.presentation?.departure.display ?? .distantFuture) }
         let tripActivities = activities.filter { $0.tripId == trip.id }
         return TripContents(
             trip: trip,
             flights: tripFlights,
-            stays: stays.filter { $0.checkIn <= trip.endDate && $0.checkOut >= trip.startDate && !excludedStays.contains($0.id) }.sorted { $0.checkIn < $1.checkIn },
+            stays: stays.filter { $0.checkIn <= trip.endDate && $0.checkOut >= trip.startDate && trip.includes(ownerId: $0.ownerId, shared: $0.shared) && !excludedStays.contains($0.id) }.sorted { $0.checkIn < $1.checkIn },
             activities: tripActivities.filter { !$0.isIdea },
             ideas: tripActivities.filter(\.isIdea)
         )
@@ -319,12 +331,7 @@ final class FlightStore {
 
     private func syncTokens() async {
         guard let client else { return }
-        if access == nil { access = try? await client.me() }
         do {
-            if isGuest {
-                if let deviceToken { try await client.registerDeviceToken(deviceToken) }
-                return
-            }
             if let pushToStartToken { try await client.registerPushToStartToken(pushToStartToken) }
             if let deviceToken { try await client.registerDeviceToken(deviceToken) }
             for (activityId, entry) in activityTokens {

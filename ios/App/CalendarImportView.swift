@@ -36,6 +36,7 @@ enum CalendarFlightScanner {
 struct CalendarImportView: View {
     private enum Phase { case loading, denied, loaded([CalendarFlight]) }
 
+    var tripId: Int?
     @Environment(FlightStore.self) private var store
     @State private var phase = Phase.loading
     @State private var added = Set<String>()
@@ -121,7 +122,7 @@ struct CalendarImportView: View {
         addingId = flight.id
         defer { addingId = nil }
         do {
-            switch try await client.addFlight(ident: flight.ident, date: flight.day) {
+            switch try await client.addFlight(ident: flight.ident, date: flight.day, tripId: tripId) {
             case .added:
                 added.insert(flight.id)
                 errorMessage = nil

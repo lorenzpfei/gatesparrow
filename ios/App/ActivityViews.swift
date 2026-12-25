@@ -237,6 +237,10 @@ struct ActivityEditorView: View {
         store.trips.first { $0.id == form.tripId } ?? trip
     }
 
+    private var selectableTrips: [Trip] {
+        existing == nil ? store.trips : store.trips.filter { $0.ownerId == trip.ownerId }
+    }
+
     private var dateRange: ClosedRange<Date> {
         let start = min(selectedTrip.start ?? form.date, form.date)
         let end = max(selectedTrip.end ?? form.date, form.date)
@@ -255,9 +259,9 @@ struct ActivityEditorView: View {
             }
             Section {
                 TextField("activity.name_placeholder", text: $form.name)
-                if store.trips.count > 1 {
+                if selectableTrips.count > 1 {
                     Picker("activity.trip", selection: $form.tripId) {
-                        ForEach(store.trips) { Text($0.displayName).tag($0.id) }
+                        ForEach(selectableTrips) { Text($0.displayName).tag($0.id) }
                     }
                 }
             }

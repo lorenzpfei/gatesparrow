@@ -53,6 +53,7 @@ struct GateSparrowApp: App {
 private struct RootView: View {
     @Environment(FlightStore.self) private var store
     @State private var pendingJoin: JoinLink?
+    @State private var joinError: String?
 
     var body: some View {
         @Bindable var store = store
@@ -63,14 +64,21 @@ private struct RootView: View {
         }
         .onOpenURL { url in
             guard let link = JoinLink(url) else { return }
-            if store.settings == nil || store.settings?.token == link.token {
-                store.join(link)
-            } else {
-                pendingJoin = link
+            Task {
+                do {
+                    if try await store.join(link) == .belongsToOtherAccount { pendingJoin = link }
+                } catch {
+                    joinError = error.localizedDescription
+                }
             }
         }
+        .alert("join.error.title", isPresented: Binding(get: { joinError != nil }, set: { if !$0 { joinError = nil } }), presenting: joinError) { _ in
+            Button("action.close", role: .cancel) {}
+        } message: { error in
+            Text(error)
+        }
         .alert("join.replace.title", isPresented: Binding(get: { pendingJoin != nil }, set: { if !$0 { pendingJoin = nil } }), presenting: pendingJoin) { link in
-            Button("join.replace.confirm") { store.join(link) }
+            Button("join.replace.confirm") { store.connect(link) }
             Button("action.cancel", role: .cancel) {}
         } message: { _ in
             Text("join.replace.message")

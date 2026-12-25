@@ -2610,6 +2610,40 @@
         }
       }
     },
+    "error.invite_invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This invite link was revoked or no longer exists."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Einladungslink wurde widerrufen oder existiert nicht mehr."
+          }
+        }
+      }
+    },
+    "error.invite_used": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another account has already used this invite link. Ask for a new one."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein anderes Konto hat diesen Einladungslink bereits verwendet. Frag nach einem neuen Link."
+          }
+        }
+      }
+    },
     "error.unauthorized": {
       "extractionState": "manual",
       "localizations": {
@@ -3211,13 +3245,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Whoever opens the link on an iPhone with GateSparrow sees this trip and can change it, including activities, stays and flights. Changes reach every device right away."
+            "value": "Whoever opens the link on an iPhone with GateSparrow sees this trip and can change it, including activities, stays and flights. Changes reach every device right away. Create a separate link for each person."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wer den Link auf einem iPhone mit GateSparrow öffnet, sieht diese Reise und kann sie ändern, auch Aktivitäten, Unterkünfte und Flüge. Änderungen kommen sofort auf allen Geräten an."
+            "value": "Wer den Link auf einem iPhone mit GateSparrow öffnet, sieht diese Reise und kann sie ändern, auch Aktivitäten, Unterkünfte und Flüge. Änderungen kommen sofort auf allen Geräten an. Erstelle für jede Person einen eigenen Link."
           }
         }
       }
@@ -3398,13 +3432,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Join"
+            "value": "Switch"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beitreten"
+            "value": "Wechseln"
           }
         }
       }
@@ -3415,13 +3449,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "GateSparrow is connected to another server. Joining replaces that connection."
+            "value": "This link belongs to another account or server. Your current data stays on the server, and the app shows the new account."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "GateSparrow ist mit einem anderen Server verbunden. Beim Beitreten wird diese Verbindung ersetzt."
+            "value": "Dieser Link gehört zu einem anderen Konto oder Server. Deine bisherigen Daten bleiben auf dem Server und die App zeigt dann das neue Konto."
           }
         }
       }
@@ -3432,13 +3466,30 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Join shared trip?"
+            "value": "Switch account?"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Geteilter Reise beitreten?"
+            "value": "Konto wechseln?"
+          }
+        }
+      }
+    },
+    "join.error.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not join trip"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beitritt fehlgeschlagen"
           }
         }
       }
@@ -4687,6 +4738,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Als Unterkunft"
+          }
+        }
+      }
+    },
+    "shared.delete_message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This will also remove it for everyone else on the trip."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Eintrag wird auch für alle anderen in der Reise entfernt."
           }
         }
       }
@@ -6017,6 +6085,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reise und ihre Aktivitäten löschen?"
+          }
+        }
+      }
+    },
+    "trip.leave": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave trip"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reise verlassen"
+          }
+        }
+      }
+    },
+    "trip.leave.action": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verlassen"
+          }
+        }
+      }
+    },
+    "trip.leave.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This trip disappears for you only and everyone else keeps it. You need a new invite link to join again."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Reise verschwindet nur für dich und alle anderen behalten sie. Du brauchst einen neuen Einladungslink, um wieder beizutreten."
           }
         }
       }

@@ -30,6 +30,9 @@ export type ContentState = {
   boardingGroup: string | null;
 };
 
+export type TravelDetails = { seats: string[]; boarding_group: string | null; checked_bags: boolean | null };
+export const NO_TRAVEL_DETAILS: TravelDetails = { seats: [], boarding_group: null, checked_bags: null };
+
 export type ActivityAttributes = {
   ident: string;
   originIata: string;
@@ -57,9 +60,7 @@ export function buildContentState(
   o: Observation,
   previousGateOrigin: string | null,
   now: number,
-  seats: string[] = [],
-  boardingGroup: string | null = null,
-  checkedBags: boolean | null = null,
+  traveler: TravelDetails = NO_TRAVEL_DETAILS,
 ): ContentState {
   const s = o.snapshot;
   return {
@@ -74,7 +75,7 @@ export function buildContentState(
     baggageClaim: s.baggageClaim,
     baggageDelivering: s.baggageDelivering ?? false,
     arrivalExit: s.arrivalExit ?? null,
-    checkedBags,
+    checkedBags: traveler.checked_bags,
     scheduledOut: unixSeconds(s.scheduledOut),
     estimatedOut: unixSeconds(s.estimatedOut),
     actualOut: unixSeconds(s.actualOut),
@@ -86,8 +87,8 @@ export function buildContentState(
     delayMinutes: o.delayMinutes,
     predictedDelayMinutes: o.predictedDelayMinutes,
     progress: flightProgress(s, now),
-    seats: seats.length > 0 ? seats.join(" ") : null,
-    boardingGroup,
+    seats: traveler.seats.length > 0 ? traveler.seats.join(" ") : null,
+    boardingGroup: traveler.boarding_group,
   };
 }
 

@@ -4,7 +4,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Sql } from "./db.ts";
 import { isDeadToken, type Apns } from "./push/apns.ts";
 
-export type Access = { kind: "owner"; userId: number } | { kind: "guest"; userId: number; shareId: number; tripId: number };
+export type Access = { userId: number; viewerId: number };
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -12,7 +12,7 @@ declare module "fastify" {
   }
 }
 
-export type GuestScope = {
+export type TripScope = {
   tripId: number;
   start: string;
   end: string;
@@ -27,6 +27,10 @@ const hash = (token: string) => createHash("sha256").update(token).digest("hex")
 
 export const userId = (request: FastifyRequest): number => request.access!.userId;
 
+export const viewerId = (request: FastifyRequest): number => request.access!.viewerId;
+
+export const ownAccess = (user: number): Access => ({ userId: user, viewerId: user });
+
 export async function createUser(sql: Sql, name: string): Promise<string> {
   const token = randomBytes(24).toString("base64url");
   await sql`insert into users (name, token_hash) values (${name}, ${hash(token)})`;
@@ -37,28 +41,70 @@ export async function tokenAccess(sql: Sql, header: string | undefined): Promise
   const token = header?.match(/^Bearer (\S{20,200})$/)?.[1];
   if (!token) return null;
   const [user] = await sql<{ id: number }[]>`select id from users where token_hash = ${hash(token)}`;
-  if (user) return { kind: "owner", userId: user.id };
-  const [share] = await sql<{ id: number; trip_id: number; user_id: number }[]>`
+  if (user) return ownAccess(user.id);
+  const created = await createInvitedUser(sql, hash(token));
+  return created === null ? null : ownAccess(created);
+}
+
+async function createInvitedUser(sql: Sql, tokenHash: string): Promise<number | null> {
+  return sql.begin(async (tx) => {
+    const [share] = await tx<{ id: number; label: string | null; member_user_id: number | null }[]>`
+      select s.id, s.label, s.member_user_id from trip_shares s join trips t on t.id = s.trip_id
+      where s.token_hash = ${tokenHash} and s.revoked_at is null and t.deleted_at is null for update of s`;
+    if (!share) return null;
+    if (share.member_user_id !== null) return (await tx<{ id: number }[]>`select id from users where token_hash = ${tokenHash}`)[0]?.id ?? null;
+    const [user] = await tx<{ id: number }[]>`insert into users (name, token_hash) values (${share.label ?? "Invited"}, ${tokenHash}) returning id`;
+    await tx`update trip_shares set member_user_id = ${user!.id}, last_seen_at = now() where id = ${share.id}`;
+    return user!.id;
+  });
+}
+
+type SharedTrip = { access: Access; scope: TripScope };
+
+async function sharedTrips(sql: Sql, viewer: number): Promise<SharedTrip[]> {
+  const rows = await sql<{ trip_id: number; user_id: number; start_date: Date; end_date: Date; excluded_flight_ids: number[]; excluded_stay_ids: number[] }[]>`
     update trip_shares s set last_seen_at = now()
     from trips t
-    where s.token_hash = ${hash(token)} and s.revoked_at is null and t.id = s.trip_id and t.deleted_at is null
-    returning s.id, s.trip_id, t.user_id`;
-  return share ? { kind: "guest", userId: share.user_id, shareId: share.id, tripId: share.trip_id } : null;
+    where s.member_user_id = ${viewer} and s.revoked_at is null and t.id = s.trip_id and t.deleted_at is null
+    returning t.id as trip_id, t.user_id, t.start_date, t.end_date, t.excluded_flight_ids, t.excluded_stay_ids`;
+  return rows.map((row) => ({
+    access: { userId: row.user_id, viewerId: viewer },
+    scope: scopeFor(row.trip_id, { start: day(row.start_date), end: day(row.end_date), excludedFlightIds: row.excluded_flight_ids, excludedStayIds: row.excluded_stay_ids }),
+  }));
 }
 
-export async function guestScope(sql: Sql, request: FastifyRequest): Promise<GuestScope | null> {
-  const access = request.access;
-  if (access?.kind !== "guest") return null;
-  const [trip] = await sql<{ start_date: Date; end_date: Date; excluded_flight_ids: number[]; excluded_stay_ids: number[] }[]>`
-    select start_date, end_date, excluded_flight_ids, excluded_stay_ids from trips where id = ${access.tripId}`;
-  return scopeFor(access.tripId, trip ? { start: day(trip.start_date), end: day(trip.end_date), excludedFlightIds: trip.excluded_flight_ids, excludedStayIds: trip.excluded_stay_ids } : null);
+export type Visibility = {
+  owners: number[];
+  tripIds: number[];
+  flightVisible: (ownerId: number, id: number, date: string) => boolean;
+  stayVisible: (ownerId: number, id: number, checkIn: string, checkOut: string) => boolean;
+};
+
+export async function visibility(sql: Sql, viewer: number): Promise<Visibility> {
+  const shared = await sharedTrips(sql, viewer);
+  const reaches = (ownerId: number, visible: (scope: TripScope) => boolean) =>
+    ownerId === viewer || shared.some((trip) => trip.access.userId === ownerId && visible(trip.scope));
+  return {
+    owners: [...new Set([viewer, ...shared.map((trip) => trip.access.userId)])],
+    tripIds: shared.map((trip) => trip.scope.tripId),
+    flightVisible: (ownerId, id, date) => reaches(ownerId, (scope) => scope.flightVisible(id, date)),
+    stayVisible: (ownerId, id, checkIn, checkOut) => reaches(ownerId, (scope) => scope.stayVisible(id, checkIn, checkOut)),
+  };
 }
 
-export function scopeFor(tripId: number, trip: { start: string; end: string; excludedFlightIds: number[]; excludedStayIds: number[] } | null): GuestScope {
-  const start = trip?.start ?? "9999-12-31";
-  const end = trip?.end ?? "0000-01-01";
-  const excludedFlights = new Set(trip?.excludedFlightIds ?? []);
-  const excludedStays = new Set(trip?.excludedStayIds ?? []);
+export async function flightWatchers(sql: Sql, flight: { id: number; user_id: number }): Promise<number[]> {
+  const members = await sql<{ id: number }[]>`
+    select distinct s.member_user_id as id from trip_shares s
+    join trips t on t.id = s.trip_id and t.deleted_at is null
+    join flights f on f.user_id = t.user_id and f.flight_date between t.start_date and t.end_date and f.id <> all (t.excluded_flight_ids)
+    where f.id = ${flight.id} and not f.replay and s.revoked_at is null and s.member_user_id is not null`;
+  return [flight.user_id, ...members.map((member) => member.id)];
+}
+
+export function scopeFor(tripId: number, trip: { start: string; end: string; excludedFlightIds: number[]; excludedStayIds: number[] }): TripScope {
+  const { start, end } = trip;
+  const excludedFlights = new Set(trip.excludedFlightIds);
+  const excludedStays = new Set(trip.excludedStayIds);
   return {
     tripId,
     start,
@@ -76,23 +122,7 @@ type Params = { id?: number } | undefined;
 const sameIds = (given: unknown, current: number[]) =>
   JSON.stringify(Array.isArray(given) ? [...(given as number[])].sort((a, b) => a - b) : []) === JSON.stringify(current);
 
-const OPEN_TO_GUESTS = new Set([
-  "GET /me",
-  "GET /trips",
-  "GET /activities",
-  "GET /stays",
-  "GET /flights",
-  "GET /flights/past",
-  "GET /flights/lookup",
-  "GET /routes/lookup",
-  "POST /activities/preview",
-  "POST /stays/preview",
-  "POST /devices/device-token",
-]);
-
-async function guestMayCall(sql: Sql, route: string, request: FastifyRequest, scope: GuestScope): Promise<boolean> {
-  if (OPEN_TO_GUESTS.has(route)) return true;
-  const owner = userId(request);
+async function memberMayCall(sql: Sql, route: string, request: FastifyRequest, { access: { userId: owner }, scope }: SharedTrip): Promise<boolean> {
   const id = (request.params as Params)?.id;
   const body = request.body as Body;
   const activityInTrip = async () =>
@@ -120,17 +150,19 @@ async function guestMayCall(sql: Sql, route: string, request: FastifyRequest, sc
     case "GET /activities/:id/image":
       return activityInTrip();
     case "POST /stays":
-      return staysInRange();
+      return body?.tripId === scope.tripId && staysInRange();
     case "PATCH /stays/:id":
       return staysInRange() && (await stayInTrip());
     case "DELETE /stays/:id":
     case "GET /stays/:id/image":
       return stayInTrip();
     case "POST /flights":
-      return typeof body?.date === "string" && scope.start <= body.date && body.date <= scope.end;
+      return body?.tripId === scope.tripId && typeof body?.date === "string" && scope.start <= body.date && body.date <= scope.end;
     case "GET /flights/:id":
     case "PATCH /flights/:id":
     case "DELETE /flights/:id":
+    case "POST /flights/:id/live-activity":
+    case "POST /flights/:id/live-activity/end":
       return flightInTrip();
     default:
       return false;
@@ -141,18 +173,14 @@ const CHANGES = /^\/(trips|activities|stays|flights)(\/|$)/;
 const NOT_CHANGES = /\/(preview|lookup|live-activity|shares)(\/|$)/;
 
 async function notifyOthers(sql: Sql, apns: Apns, access: Access): Promise<void> {
-  const guests = await sql<{ id: number; device_token: string }[]>`
-    select s.id, s.device_token from trip_shares s join trips t on t.id = s.trip_id
-    where t.user_id = ${access.userId} and s.revoked_at is null and s.device_token is not null`;
-  const targets = guests.filter((guest) => access.kind === "owner" || guest.id !== access.shareId).map((guest) => ({ token: guest.device_token, shareId: guest.id as number | null }));
-  if (access.kind === "guest") {
-    const [owner] = await sql<{ device_token: string | null }[]>`select device_token from devices where user_id = ${access.userId}`;
-    if (owner?.device_token) targets.push({ token: owner.device_token, shareId: null });
-  }
+  const targets = await sql<{ user_id: number; device_token: string }[]>`
+    select d.user_id, d.device_token from devices d
+    where d.device_token is not null and d.user_id <> ${access.viewerId} and (d.user_id = ${access.userId} or d.user_id in (
+      select s.member_user_id from trip_shares s join trips t on t.id = s.trip_id where t.user_id = ${access.userId} and s.revoked_at is null))`;
   await Promise.all(
     targets.map(async (target) => {
-      const result = await apns.send({ token: target.token, pushType: "background", priority: 5, payload: { aps: { "content-available": 1 } } }).catch(() => null);
-      if (result && isDeadToken(result) && target.shareId !== null) await sql`update trip_shares set device_token = null where id = ${target.shareId}`;
+      const result = await apns.send({ token: target.device_token, pushType: "background", priority: 5, payload: { aps: { "content-available": 1 } } }).catch(() => null);
+      if (result && isDeadToken(result)) await sql`update devices set device_token = null where user_id = ${target.user_id}`;
     }),
   );
 }
@@ -172,11 +200,13 @@ const origin = (request: FastifyRequest) => `${request.headers["x-forwarded-prot
 export function registerSharing(app: FastifyInstance, sql: Sql, apns: Apns | null): void {
   app.decorateRequest("access", null);
 
-  app.addHook("preHandler", async (request, reply) => {
-    if (request.access?.kind !== "guest") return;
-    const scope = await guestScope(sql, request);
-    if (!scope || !(await guestMayCall(sql, `${request.method} ${request.routeOptions.url}`, request, scope))) {
-      return reply.code(403).send({ error: "forbidden" });
+  app.addHook("preHandler", async (request) => {
+    if (!request.access || ((request.params as Params)?.id === undefined && (request.body as Body)?.tripId === undefined)) return;
+    const route = `${request.method} ${request.routeOptions.url}`;
+    for (const trip of await sharedTrips(sql, request.access.viewerId)) {
+      if (!(await memberMayCall(sql, route, request, trip))) continue;
+      request.access = trip.access;
+      return;
     }
   });
 
@@ -188,7 +218,7 @@ export function registerSharing(app: FastifyInstance, sql: Sql, apns: Apns | nul
     waitUntil(notifyOthers(sql, apns, access).catch((error: unknown) => request.log.warn({ err: error }, "change push failed")));
   });
 
-  app.get("/me", async (request) => (request.access?.kind === "guest" ? { role: "guest", tripId: request.access.tripId } : { role: "owner", tripId: null }));
+  app.get("/me", async () => ({ role: "owner", tripId: null }));
 
   const idParam = { type: "object", required: ["id"], properties: { id: { type: "integer" } } } as const;
 
@@ -213,8 +243,31 @@ export function registerSharing(app: FastifyInstance, sql: Sql, apns: Apns | nul
     },
   );
 
+  app.post<{ Body: { token: string } }>(
+    "/shares/accept",
+    { schema: { body: { type: "object", required: ["token"], properties: { token: { type: "string", minLength: 20, maxLength: 200 } } } } },
+    async (request, reply) => {
+      const member = userId(request);
+      const [share] = await sql<{ id: number; trip_id: number; user_id: number }[]>`
+        select s.id, s.trip_id, t.user_id from trip_shares s join trips t on t.id = s.trip_id
+        where s.token_hash = ${hash(request.body.token)} and s.revoked_at is null and t.deleted_at is null`;
+      if (!share) {
+        const isAccount = (await sql`select 1 from users where token_hash = ${hash(request.body.token)}`).length > 0;
+        return isAccount ? reply.code(422).send({ error: "account_link" }) : reply.code(404).send({ error: "invite_invalid" });
+      }
+      const joined = { tripId: share.trip_id };
+      if (share.user_id === member) return joined;
+      const existing = await sql`select 1 from trip_shares where trip_id = ${share.trip_id} and member_user_id = ${member} and revoked_at is null`;
+      if (existing.length > 0) return joined;
+      const accepted = await sql`
+        update trip_shares set member_user_id = ${member}, last_seen_at = now()
+        where id = ${share.id} and member_user_id is null returning id`;
+      return accepted.length > 0 ? joined : reply.code(409).send({ error: "invite_used" });
+    },
+  );
+
   app.delete<{ Params: { id: number } }>("/shares/:id", { schema: { params: idParam } }, async (request, reply) => {
-    await sql`update trip_shares set revoked_at = now(), device_token = null where id = ${request.params.id} and trip_id in (select id from trips where user_id = ${userId(request)})`;
+    await sql`update trip_shares set revoked_at = now() where id = ${request.params.id} and trip_id in (select id from trips where user_id = ${userId(request)})`;
     return reply.code(204).send();
   });
 

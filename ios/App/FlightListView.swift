@@ -91,8 +91,10 @@ struct FlightListView: View {
                             case .stay(let stay):
                                 NavigationLink(value: StayRoute(id: stay.id)) { StayRow(stay: stay) }
                                     .swipeActions {
-                                        Button("action.delete", systemImage: "trash", role: .destructive) {
-                                            Task { await store.delete(stay) }
+                                        if stay.shared != true {
+                                            Button("action.delete", systemImage: "trash", role: .destructive) {
+                                                Task { await store.delete(stay) }
+                                            }
                                         }
                                     }
                             }
@@ -107,8 +109,10 @@ struct FlightListView: View {
 private extension View {
     func deleteSwipe(_ flight: Flight, store: FlightStore) -> some View {
         swipeActions {
-            Button("action.delete", systemImage: "trash", role: .destructive) {
-                Task { await store.delete(flight) }
+            if flight.shared != true {
+                Button("action.delete", systemImage: "trash", role: .destructive) {
+                    Task { await store.delete(flight) }
+                }
             }
         }
     }

@@ -31,6 +31,8 @@ struct Flight: Decodable, Identifiable {
     }
 
     var id: Int
+    var ownerId: Int?
+    var shared: Bool?
     var ident: String
     var date: String
     var state: String

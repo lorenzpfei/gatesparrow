@@ -4,6 +4,8 @@ import UIKit
 
 struct Stay: Decodable, Identifiable, Hashable {
     var id: Int
+    var ownerId: Int?
+    var shared: Bool?
     var name: String
     var url: String?
     var provider: String?
@@ -68,6 +70,7 @@ struct StayDraft: Encodable {
     var checkInNotes: String?
     var imageUrl: String?
     var imageBase64: String?
+    var tripId: Int?
 }
 
 enum StayDay {
