@@ -77,6 +77,7 @@ struct SignView: View {
                 .font(.system(size: valueSize, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .lineLimit(1)
+                .minimumScaleFactor(0.6)
         }
         .foregroundStyle(isOutlined ? fill : sign.changed ? Palette.signChangedInk : Palette.signInk)
         .padding(.horizontal, valueSize * 0.4)
@@ -127,6 +128,7 @@ struct CountdownText: View {
 
     var body: some View {
         Text(TimeDataSource<Range<Date>>.dateRange(endingAt: target), format: Self.format(until: target))
+            .environment(\.locale, Locale(identifier: "en"))
             .font(.system(size: fontSize, weight: .bold, design: .rounded))
             .monospacedDigit()
             .lineLimit(1)

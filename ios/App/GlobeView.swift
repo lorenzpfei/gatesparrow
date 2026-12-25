@@ -406,8 +406,8 @@ private struct GlobeRenderer {
         let length = hypot(midnight.x, midnight.y)
         let side: SIMD3<Double> = [-midnight.y / length, midnight.x / length, 0]
         let up: SIMD3<Double> = [-midnight.z * side.y, midnight.z * side.x, midnight.x * side.y - midnight.y * side.x]
-        for step in 0..<15 {
-            let sunBelowHorizon = 0.8 + Double(step) * 1.2
+        for step in 0..<45 {
+            let sunBelowHorizon = 0.8 + Double(step) * 0.4
             let radius = (90 - sunBelowHorizon) * .pi / 180
             let ring: [SIMD3<Double>] = (0..<120).map { index in
                 let angle = Double(index) * .pi / 60
@@ -417,7 +417,7 @@ private struct GlobeRenderer {
             }
             var path = Path()
             projection.ring(ring, into: &path)
-            context.fill(path, with: .color(Palette.globeNight.opacity(0.045)))
+            context.fill(path, with: .color(Palette.globeNight.opacity(0.0153)))
         }
     }
 
