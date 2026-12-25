@@ -193,27 +193,28 @@ struct FlightDetailView: View {
                     DetailRow(title: Text("detail.seats_add"), showsChevron: true) { EmptyView() }
                 } else {
                     DetailRow(title: Text("detail.my_seat"), showsChevron: true) {
-                        if seats.isEmpty { Text(verbatim: "–").foregroundStyle(Palette.inkSecondary) }
-                        Text(verbatim: seats.joined(separator: " ")).fontWeight(.semibold)
+                        value(seats.isEmpty ? nil : Text(verbatim: seats.joined(separator: " ")))
                         if seats.count == 1, let position = SeatPosition.of(seats[0], aircraftType: flight.snapshot?.aircraftType) {
                             Text(position.label).foregroundStyle(Palette.inkSecondary)
                         }
                     }
-                    if let group = flight.boardingGroup {
-                        Divider()
-                        DetailRow(title: Text("seats.group")) { Text(verbatim: group).fontWeight(.semibold) }
-                    }
-                    if let checked = flight.checkedBags {
-                        Divider()
-                        DetailRow(title: Text("detail.bags")) {
-                            Text(LocalizedStringKey(checked ? "detail.bags_checked" : "bags.carry_on_only")).fontWeight(.semibold)
-                        }
+                    Divider()
+                    DetailRow(title: Text("seats.group")) { value(flight.boardingGroup.map { Text(verbatim: $0) }) }
+                    Divider()
+                    DetailRow(title: Text("detail.bags")) {
+                        value(flight.checkedBags.map { Text(LocalizedStringKey($0 ? "detail.bags_checked" : "bags.carry_on_only")) })
                     }
                 }
             }
             .detailCard()
         }
         .buttonStyle(.plain)
+    }
+
+    private func value(_ text: Text?) -> some View {
+        (text ?? Text("label.not_available"))
+            .fontWeight(text == nil ? .regular : .semibold)
+            .foregroundStyle(text == nil ? Palette.inkSecondary : Palette.accent)
     }
 
     @ViewBuilder
@@ -382,16 +383,15 @@ private struct JourneyCard: View {
     }
 
     private var arrivalDetails: Text? {
-        let gate = gate(p.state.gateDestination) ?? (p.hasLanded ? nil : String(localized: "detail.gate_unknown"))
         let shown = p.hasLanded ? p.sign?.kind : nil
         let belt = shown == .baggageBelt ? nil : p.state.baggageClaim.map { "\(String(localized: "label.baggage_belt")) \($0)" }
         let exit = shown == .exit ? nil : p.state.arrivalExit.map { "\(String(localized: "label.exit")) \($0)" }
-        return joined([terminal(p.state.terminalDestination), gate, belt, exit])
+        return joined([terminal(p.state.terminalDestination), gate(p.state.gateDestination), belt, exit])
     }
 
     private func terminal(_ value: String?) -> String? { value.map { "\(String(localized: "label.terminal")) \($0)" } }
 
-    private func gate(_ value: String?) -> String? { value.map { "\(String(localized: "label.gate")) \($0)" } }
+    private func gate(_ value: String?) -> String { "\(String(localized: "label.gate")) \(value ?? String(localized: "label.not_available"))" }
 
     private func joined(_ parts: [String?]) -> Text? {
         let known = parts.compactMap { $0 }

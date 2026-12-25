@@ -2134,23 +2134,6 @@
         }
       }
     },
-    "detail.gate_unknown": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No gate yet"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Noch kein Gate"
-          }
-        }
-      }
-    },
     "detail.bags": {
       "extractionState": "manual",
       "localizations": {
@@ -3456,6 +3439,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gate geändert"
+          }
+        }
+      }
+    },
+    "label.not_available": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "n/a"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "n/a"
           }
         }
       }
