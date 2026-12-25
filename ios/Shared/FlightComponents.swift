@@ -45,24 +45,6 @@ struct AirlineMark: View {
     }
 }
 
-struct StatusPill: View {
-    let flight: FlightPresentation
-    var compact = false
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: flight.statusSymbol)
-            Text(compact ? flight.shortStatus : flight.status)
-        }
-        .font(.caption.weight(.semibold))
-        .lineLimit(1)
-        .foregroundStyle(flight.tone.color)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(flight.tone.softColor, in: Capsule())
-    }
-}
-
 struct SignView: View {
     enum Size { case compact, regular, large }
 
@@ -164,6 +146,41 @@ struct CountdownBadge: View {
                 .foregroundStyle(countdown.tone.color)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct CountdownLabel: View {
+    let countdown: FlightPresentation.Countdown
+    var fontSize: CGFloat = 18
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(countdown.label).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
+            CountdownText(target: countdown.target, fontSize: fontSize)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct FlightNote: View {
+    let flight: FlightPresentation
+    var isStale = false
+
+    private var text: Text? {
+        if isStale || flight.isAssumed, !flight.hasLanded, !flight.isCancelled { return Text("activity.stale") }
+        if let note = flight.note { return Text(note) }
+        guard flight.hasLanded else { return nil }
+        let place = [
+            flight.terminal.map { String(localized: "label.terminal_short \($0)") },
+            flight.gate.map { "\(String(localized: "label.gate")) \($0)" },
+        ].compactMap { $0 }
+        return place.isEmpty ? nil : Text(verbatim: place.joined(separator: " · "))
+    }
+
+    var body: some View {
+        text?
+            .fontWeight(flight.isNoteWarning ? .semibold : .regular)
+            .foregroundStyle(flight.isNoteWarning ? Palette.warning : Palette.inkSecondary)
     }
 }
 
@@ -285,65 +302,67 @@ struct ForecastNote: View {
 
 struct FlightFooter: View {
     let flight: FlightPresentation
+    var isStale = false
     var signSize: SignView.Size = .regular
 
     var body: some View {
-        if flight.isCancelled {
-            Text("alert.cancelled.body")
-                .font(.subheadline)
-                .foregroundStyle(Palette.inkSecondary)
-        } else {
-            HStack(alignment: .center, spacing: 8) {
-                leading
-                Spacer(minLength: 4)
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                if let countdown = flight.countdown {
+                    CountdownLabel(countdown: countdown)
+                } else {
+                    Text(flight.status)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(flight.isCancelled ? Palette.critical : Palette.accent)
+                }
+                FlightNote(flight: flight, isStale: isStale)
+                    .font(.footnote)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 0)
+            if let sign = flight.sign {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
-                        caption
-                        signView
+                        caption(for: sign)
+                        SignView(sign: sign, size: signSize)
                     }
-                    signView
+                    SignView(sign: sign, size: signSize)
                 }
             }
         }
     }
 
     @ViewBuilder
-    private var leading: some View {
-        if let countdown = flight.countdown {
-            CountdownBadge(countdown: countdown, fontSize: 17)
-        } else if flight.hasLanded {
-            Text(LocalizedStringKey(flight.landedLabel))
-                .font(.subheadline.weight(.semibold))
-        }
-    }
-
-    @ViewBuilder
-    private var caption: some View {
-        if flight.gateChanged {
-            HStack(spacing: 4) {
-                Text("label.gate_changed").foregroundStyle(Palette.warning)
-                if let previous = flight.previousGate {
-                    Text(previous).strikethrough().foregroundStyle(Palette.inkSecondary)
+    private func caption(for sign: FlightPresentation.Sign) -> some View {
+        Group {
+            switch sign.kind {
+            case .baggageBelt:
+                Text("label.baggage_belt")
+            case .exit:
+                Text("label.exit")
+            case .departureGate, .arrivalGate:
+                if flight.gateChanged {
+                    HStack(spacing: 4) {
+                        Text("label.gate_changed").fontWeight(.semibold).foregroundStyle(Palette.warning)
+                        if let previous = flight.previousGate { Text(previous).strikethrough() }
+                    }
+                } else {
+                    HStack(spacing: 3) {
+                        if let terminal = flight.terminal {
+                            Text("label.terminal_short \(terminal)")
+                            Text(verbatim: "·")
+                        }
+                        Text("label.gate")
+                    }
                 }
             }
-            .font(.caption.weight(.semibold))
-        } else {
-            HStack(spacing: 3) {
-                if let terminal = flight.terminal { Text("label.terminal_short \(terminal)") }
-                if flight.terminal != nil { Text(verbatim: "·") }
-                Text("label.gate")
-                if flight.hasLanded, let gate = flight.state.gateDestination { Text(gate).fontWeight(.semibold) }
-            }
-            .font(.caption)
-            .foregroundStyle(Palette.inkSecondary)
         }
-    }
-
-    @ViewBuilder
-    private var signView: some View {
-        if let sign = flight.sign {
-            SignView(sign: sign, size: signSize)
-        }
+        .font(.caption)
+        .foregroundStyle(Palette.inkSecondary)
+        .lineLimit(1)
+        .fixedSize()
     }
 }
 
@@ -384,21 +403,18 @@ struct FlightCard: View {
             HStack(spacing: 6) {
                 AirlineMark(code: flight.airlineCode)
                 Text(flight.attributes.ident).font(.subheadline.weight(.semibold)).fixedSize()
-                SeatSummary(state: flight.state)
                 Spacer(minLength: 8)
-                StatusPill(flight: flight).fixedSize()
+                if !flight.hasLeftGate, !flight.isCancelled {
+                    SeatSummary(state: flight.state)
+                }
             }
             HStack(alignment: .center, spacing: 10) {
                 AirportTime(code: flight.attributes.originIata, times: flight.departure, alignment: .leading, cancelled: flight.isCancelled)
                 RouteLine(flight: flight)
                 AirportTime(code: flight.attributes.destinationIata, times: flight.arrival, alignment: .trailing, cancelled: flight.isCancelled, dayOffset: flight.arrivalDayOffset)
             }
-            FlightFooter(flight: flight)
-            if isStale || flight.isAssumed {
-                Label("activity.stale", systemImage: "exclamationmark.arrow.circlepath")
-                    .font(.caption)
-                    .foregroundStyle(Palette.inkSecondary)
-            } else if let minutes = flight.forecastMinutes {
+            FlightFooter(flight: flight, isStale: isStale)
+            if !isStale, !flight.isAssumed, let minutes = flight.forecastMinutes {
                 ForecastNote(minutes: minutes)
             }
         }

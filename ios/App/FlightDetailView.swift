@@ -152,8 +152,10 @@ struct FlightDetailView: View {
                 if let countdown = p.countdown {
                     Text(countdown.label).font(.subheadline).foregroundStyle(Palette.inkSecondary)
                     CountdownText(target: countdown.target, fontSize: 40)
+                } else {
+                    Text(p.status).font(.title.weight(.bold)).foregroundStyle(p.isCancelled ? Palette.critical : Palette.accent)
                 }
-                StatusPill(flight: p)
+                FlightNote(flight: p).font(.subheadline)
             }
             .padding(.vertical, 4)
         }

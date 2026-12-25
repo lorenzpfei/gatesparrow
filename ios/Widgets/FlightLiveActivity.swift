@@ -21,12 +21,9 @@ struct FlightLiveActivity: Widget {
                         .padding(.trailing, 4)
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    VStack(spacing: 4) {
-                        HStack(spacing: 4) {
-                            AirlineMark(code: flight.airlineCode, size: 16)
-                            Text(flight.attributes.ident).font(.caption.weight(.semibold))
-                        }
-                        StatusPill(flight: flight, compact: true)
+                    HStack(spacing: 4) {
+                        AirlineMark(code: flight.airlineCode, size: 16)
+                        Text(flight.attributes.ident).font(.caption.weight(.semibold))
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
@@ -34,7 +31,7 @@ struct FlightLiveActivity: Widget {
                         if flight.flightInterval != nil, !flight.hasLanded {
                             RouteLine(flight: flight)
                         }
-                        FlightFooter(flight: flight, signSize: .large)
+                        FlightFooter(flight: flight, isStale: context.isStale, signSize: .large)
                     }
                     .padding(.horizontal, 4)
                 }
@@ -64,7 +61,7 @@ private struct ActivityContentView: View {
     var body: some View {
         switch family {
         case .small:
-            WatchView(flight: flight)
+            WatchView(flight: flight, isStale: isStale)
         default:
             FlightCard(flight: flight, isStale: isStale)
                 .padding(16)
@@ -75,26 +72,22 @@ private struct ActivityContentView: View {
 
 private struct WatchView: View {
     let flight: FlightPresentation
+    let isStale: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 AirlineMark(code: flight.airlineCode, size: 14)
                 Text(flight.attributes.ident).font(.caption2.weight(.semibold))
-                Spacer(minLength: 4)
-                HStack(spacing: 2) {
-                    Image(systemName: flight.statusSymbol)
-                    Text(flight.shortStatus)
-                }
-                .font(.caption2.weight(.semibold))
-                .lineLimit(1)
-                .foregroundStyle(flight.tone.color)
             }
             HStack(alignment: .center) {
                 if let countdown = flight.countdown {
-                    CountdownText(target: countdown.target, fontSize: 22).foregroundStyle(countdown.tone.color)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(countdown.label).font(.caption2).foregroundStyle(Palette.inkSecondary)
+                        CountdownText(target: countdown.target, fontSize: 22)
+                    }
                 } else {
-                    Text(flight.status).font(.headline).foregroundStyle(flight.tone.color)
+                    Text(flight.status).font(.headline).foregroundStyle(flight.isCancelled ? Palette.critical : Palette.accent)
                 }
                 Spacer(minLength: 4)
                 if let sign = flight.sign {
@@ -103,6 +96,8 @@ private struct WatchView: View {
             }
             if flight.flightInterval != nil, !flight.hasLanded {
                 RouteLine(flight: flight)
+            } else {
+                FlightNote(flight: flight, isStale: isStale).font(.caption2).lineLimit(1).minimumScaleFactor(0.8)
             }
         }
         .padding(10)

@@ -162,17 +162,14 @@ struct PresentationRow: View {
 
     @ViewBuilder
     private var trailing: some View {
-        if let countdown = flight.countdown, !flight.isAtGatePhase, countdown.target.timeIntervalSinceNow < 24 * 3600 {
-            CountdownBadge(countdown: countdown, fontSize: 15)
-        } else if flight.countdown == nil || flight.isAtGatePhase {
-            HStack(spacing: 3) {
-                Image(systemName: flight.statusSymbol)
-                Text(flight.shortStatus)
-            }
-            .fontWeight(.semibold)
-            .lineLimit(1)
-            .fixedSize()
-            .foregroundStyle(flight.tone.color)
+        if let countdown = flight.countdown, countdown.target.timeIntervalSinceNow < 24 * 3600 {
+            CountdownLabel(countdown: countdown, fontSize: 15)
+        } else if flight.countdown == nil {
+            Text(flight.status)
+                .fontWeight(.semibold)
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(flight.isCancelled ? Palette.critical : Palette.accent)
         } else if let time = flight.departure.display {
             Text(localDay(time, in: flight.departure.timeZone)).foregroundStyle(Palette.inkSecondary).fixedSize()
         }

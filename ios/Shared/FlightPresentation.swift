@@ -3,23 +3,12 @@ import SwiftUI
 
 nonisolated struct FlightPresentation {
     enum Tone {
-        case positive, normal, warning, critical
+        case positive, warning
 
         var color: Color {
             switch self {
             case .positive: Palette.positive
-            case .normal: Palette.accent
             case .warning: Palette.warning
-            case .critical: Palette.critical
-            }
-        }
-
-        var softColor: Color {
-            switch self {
-            case .positive: Palette.positiveSoft
-            case .normal: Palette.accentSoft
-            case .warning: Palette.warningSoft
-            case .critical: Palette.criticalSoft
             }
         }
     }
@@ -76,15 +65,6 @@ nonisolated struct FlightPresentation {
     var hasLeftGate: Bool { state.actualOut != nil || state.actualOff != nil || state.status == "departed" || isArrivalPhase }
 
     var hasLanded: Bool { ["landed", "at_gate", "done"].contains(state.status) }
-
-    var landedLabel: String {
-        switch sign?.kind {
-        case nil: "status.at_gate"
-        case .exit: "label.exit"
-        case _ where state.baggageDelivering: "label.baggage_arriving"
-        default: "label.baggage_belt"
-        }
-    }
 
     var isDelayed: Bool { state.delayMinutes >= 15 }
 
@@ -205,32 +185,14 @@ nonisolated struct FlightPresentation {
         }
     }
 
-    var shortStatus: LocalizedStringResource {
-        isDelayed && !hasLeftGate && !isCancelled && !isAtGatePhase ? "status.delay_short \(state.delayMinutes)" : status
+    var note: LocalizedStringResource? {
+        if isCancelled { return "alert.cancelled.body" }
+        if hasLanded { return state.baggageDelivering && sign?.kind == .baggageBelt ? "label.baggage_arriving" : nil }
+        return state.status == "airborne" ? nil : status
     }
 
-    var statusSymbol: String {
-        switch state.status {
-        case "cancelled": "xmark.circle.fill"
-        case "diverted": "arrow.triangle.branch"
-        case "departed": "airplane.departure"
-        case "airborne": "airplane"
-        case "landed", "at_gate", "done": "checkmark.circle.fill"
-        case "gate_open": "door.left.hand.open"
-        case "boarding": "figure.walk"
-        case "gate_closed": "door.left.hand.closed"
-        default: isDelayed ? "clock.badge.exclamationmark" : "checkmark.circle.fill"
-        }
-    }
-
-    var tone: Tone {
-        switch state.status {
-        case "cancelled": .critical
-        case "diverted": .warning
-        case "gate_closed", "departed", "airborne": .normal
-        case "landed", "at_gate", "done": .positive
-        default: isDelayed ? .warning : .positive
-        }
+    var isNoteWarning: Bool {
+        state.status == "diverted" || isDelayed && !hasLeftGate && !isAtGatePhase && !isCancelled
     }
 }
 
