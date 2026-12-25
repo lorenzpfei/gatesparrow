@@ -431,9 +431,7 @@ private struct GlobeRenderer {
         var context = context
         context.translateBy(x: plane.point.x, y: plane.point.y)
         context.rotate(by: plane.heading)
-        for (size, color) in [(30.0, Palette.globeLand), (22.0, Palette.globeSelected)] {
-            context.draw(Text(Image(systemName: "airplane")).font(.system(size: size, weight: .bold)).foregroundStyle(color), at: .zero)
-        }
+        context.draw(Text(Image(systemName: "airplane")).font(.system(size: 24, weight: .bold)).foregroundStyle(Palette.globeSelected), at: .zero)
     }
 
     private func drawWater(_ detail: MapDetail.Contents, in context: inout GraphicsContext) {
