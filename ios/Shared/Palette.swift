@@ -18,6 +18,7 @@ nonisolated enum Palette {
     static let globeLand = dynamic(light: 0xF6F3EC, dark: 0x3A4658)
     static let globeVisited = dynamic(light: 0xF2A65A, dark: 0xE8964A)
     static let globeStay = dynamic(light: 0x0E8A82, dark: 0x3FD1C4)
+    static let globeNight = dynamic(light: 0x22385F, dark: 0x000000)
     static let globeSelected = dynamic(light: 0xC4501F, dark: 0xFF7A45)
 
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {

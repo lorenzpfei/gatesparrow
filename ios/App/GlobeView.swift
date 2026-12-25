@@ -30,6 +30,24 @@ struct GeoPoint {
         let omega = acos(max(-1, min(1, (a * b).sum())))
         return omega < 1e-6 ? self : GeoPoint((a * sin((1 - t) * omega) + b * sin(t * omega)) / sin(omega))
     }
+
+    func moved(by angle: Double, course: Double) -> GeoPoint {
+        let latitude = asin(sin(lat) * cos(angle) + cos(lat) * sin(angle) * cos(course))
+        return GeoPoint(lat: latitude, lon: lon + atan2(sin(course) * sin(angle) * cos(lat), cos(angle) - sin(lat) * sin(latitude)))
+    }
+}
+
+private enum Sun {
+    static func overheadPoint(at date: Date) -> GeoPoint {
+        let days = date.timeIntervalSince1970 / 86400 - 10957.5
+        let degrees = Double.pi / 180
+        let anomaly = (357.528 + 0.9856003 * days) * degrees
+        let longitude = (280.460 + 0.9856474 * days + 1.915 * sin(anomaly) + 0.020 * sin(2 * anomaly)) * degrees
+        let tilt = 23.439 * degrees
+        let rightAscension = atan2(cos(tilt) * sin(longitude), cos(longitude))
+        let siderealTime = (280.46061837 + 360.98564736629 * days) * degrees
+        return GeoPoint(lat: asin(sin(tilt) * sin(longitude)), lon: rightAscension - siderealTime)
+    }
 }
 
 private enum WorldMap {
@@ -253,7 +271,8 @@ private struct GlobeRenderer {
     let selection: GlobeSelection?
     var showsLabels = true
     var progress: Double?
-    var device: GeoPoint?
+    var device: DeviceLocation.Position?
+    var night: Date?
     var detail: MapDetail.Contents?
     var size = CGSize.zero
 
@@ -309,6 +328,7 @@ private struct GlobeRenderer {
             context.stroke(path, with: .color(Palette.globeOcean), lineWidth: 0.5)
         }
         if let detail { drawWater(detail, in: &context) }
+        if let night { drawNight(at: night, in: context) }
         context.stroke(projection.disc, with: .color(Palette.inkSecondary.opacity(0.3)), lineWidth: 0.5)
 
         let selectedRoute: String? = if case .route(let id) = selection { id } else { nil }
@@ -316,6 +336,14 @@ private struct GlobeRenderer {
             let isSelected = route.id == selectedRoute
             var path = Path()
             for run in projection.arc(from: route.fromPoint, to: route.toPoint) { path.addLines(run) }
+            if let leg, let flown {
+                var done = Path()
+                for run in projection.arc(from: leg.start, to: leg.start.interpolated(to: leg.end, flown)) { done.addLines(run) }
+                let style = StrokeStyle(lineWidth: 2, lineCap: .round)
+                context.stroke(path, with: .color(Palette.accent.opacity(0.4)), style: style)
+                context.stroke(done, with: .color(Palette.accent), style: style)
+                continue
+            }
             context.stroke(
                 path,
                 with: .color(isSelected ? Palette.globeSelected : Palette.accent.opacity(selectedRoute == nil ? 1 : 0.4)),
@@ -338,34 +366,59 @@ private struct GlobeRenderer {
             context.draw(text, in: frame)
         }
 
-        let devicePoint = devicePoint
-        let plane = devicePoint == nil ? plane : nil
-        if let point = devicePoint ?? plane?.point { labels.append(CGRect(x: point.x - 15, y: point.y - 15, width: 30, height: 30)) }
+        let plane = plane
+        if let plane { labels.append(CGRect(x: plane.point.x - 15, y: plane.point.y - 15, width: 30, height: 30)) }
         if let detail { drawNames(detail, avoiding: labels + markers.map { CGRect(x: $0.point.x - 6, y: $0.point.y - 6, width: 12, height: 12) }, in: &context) }
         if let plane { draw(plane, in: context) }
-        if let devicePoint { drawDevice(at: devicePoint, in: context) }
     }
 
-    private var devicePoint: CGPoint? {
-        guard let position = device.map(projection.rotated), position.z >= 0 else { return nil }
-        return projection.screen(position)
+    private var leg: (start: GeoPoint, end: GeoPoint)? {
+        guard data.routes.count == 1, let route = data.routes.first, let origin = data.flights.first?.airportCodes.first else { return nil }
+        return origin == route.from ? (route.fromPoint, route.toPoint) : (route.toPoint, route.fromPoint)
     }
 
-    private func drawDevice(at point: CGPoint, in context: GraphicsContext) {
-        for (size, color) in [(30.0, Color(uiColor: .systemBlue).opacity(0.2)), (18.0, .white), (13.0, Color(uiColor: .systemBlue))] {
-            context.fill(Path(ellipseIn: CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size)), with: .color(color))
-        }
+    private var flown: Double? {
+        guard let device, let leg else { return progress }
+        return min(1, leg.start.distanceKm(to: device.point) / max(leg.start.distanceKm(to: leg.end), 1))
     }
 
     private var plane: (point: CGPoint, heading: Angle)? {
-        guard let progress, let route = data.routes.first, let origin = data.flights.first?.airportCodes.first else { return nil }
-        let start = origin == route.from ? route.fromPoint : route.toPoint
-        let end = origin == route.from ? route.toPoint : route.fromPoint
-        let position = projection.rotated(start.interpolated(to: end, progress))
-        guard position.z >= 0 else { return nil }
-        let behind = projection.screen(projection.rotated(start.interpolated(to: end, progress - 0.001)))
-        let ahead = projection.screen(projection.rotated(start.interpolated(to: end, progress + 0.001)))
-        return (projection.screen(position), .radians(atan2(ahead.y - behind.y, ahead.x - behind.x)))
+        guard let leg else { return nil }
+        let position: GeoPoint
+        let next: GeoPoint
+        if let device {
+            position = device.point
+            next = device.course.map { position.moved(by: 0.002, course: $0) } ?? position.interpolated(to: leg.end, 0.01)
+        } else if let progress {
+            position = leg.start.interpolated(to: leg.end, progress)
+            next = leg.start.interpolated(to: leg.end, progress + 0.001)
+        } else {
+            return nil
+        }
+        let rotated: SIMD3<Double> = projection.rotated(position)
+        guard rotated.z >= 0 else { return nil }
+        let point = projection.screen(rotated), ahead = projection.screen(projection.rotated(next))
+        return (point, .radians(atan2(ahead.y - point.y, ahead.x - point.x)))
+    }
+
+    private func drawNight(at date: Date, in context: GraphicsContext) {
+        let midnight: SIMD3<Double> = -Sun.overheadPoint(at: date).vector
+        let length = hypot(midnight.x, midnight.y)
+        let side: SIMD3<Double> = [-midnight.y / length, midnight.x / length, 0]
+        let up: SIMD3<Double> = [-midnight.z * side.y, midnight.z * side.x, midnight.x * side.y - midnight.y * side.x]
+        for step in 0..<15 {
+            let sunBelowHorizon = 0.8 + Double(step) * 1.2
+            let radius = (90 - sunBelowHorizon) * .pi / 180
+            let ring: [SIMD3<Double>] = (0..<120).map { index in
+                let angle = Double(index) * .pi / 60
+                let outward: SIMD3<Double> = side * cos(angle) + up * sin(angle)
+                let point: SIMD3<Double> = midnight * cos(radius) + outward * sin(radius)
+                return projection.rotated(point)
+            }
+            var path = Path()
+            projection.ring(ring, into: &path)
+            context.fill(path, with: .color(Palette.globeNight.opacity(0.045)))
+        }
     }
 
     private func draw(_ plane: (point: CGPoint, heading: Angle), in context: GraphicsContext) {
@@ -496,6 +549,7 @@ struct GlobePreview: View {
 struct RouteGlobe {
     let radius: Double
     let location: DeviceLocation?
+    let showsNight: Bool
     let progress: (Date) -> Double?
 }
 
@@ -503,13 +557,17 @@ struct FlightRouteMap: View {
     let data: GlobeData
     let namespace: Namespace.ID
     let location: DeviceLocation?
+    let showsNight: Bool
     let progress: (Date) -> Double?
     let open: (GeoPoint, Double) -> Void
     private let route: GlobeData.Route
 
     @State private var rotation = 0.0
     @State private var dragStart: Double?
-    @State private var size = CGSize(width: 360, height: 240)
+    @State private var size = CGSize(width: 393, height: Self.height)
+
+    static let height: CGFloat = 330
+    private static let insets = EdgeInsets(top: 104, leading: 0, bottom: 48, trailing: 0)
 
     init?(flight: Flight, namespace: Namespace.ID, location: DeviceLocation?, progress: @escaping (Date) -> Double?, open: @escaping (GeoPoint, Double) -> Void) {
         data = GlobeData(flights: [flight], stays: [], visited: [])
@@ -517,16 +575,32 @@ struct FlightRouteMap: View {
         self.route = route
         self.namespace = namespace
         self.location = location
+        self.showsNight = !flight.archived
         self.progress = progress
         self.open = open
     }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
-            canvas(progress: progress(timeline.date), device: location?.position(at: timeline.date))
+            let device = location?.position(at: timeline.date)
+            let progress = progress(timeline.date)
+            canvas(progress: progress, device: device, night: showsNight ? timeline.date : nil)
+                .overlay(alignment: .bottomLeading) {
+                    if device != nil || progress != nil {
+                        Text(LocalizedStringKey(device == nil ? "route.position_estimated" : "route.position_gps"))
+                            .font(.caption)
+                            .foregroundStyle(Palette.inkSecondary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .padding(.leading, 16)
+                            .padding(.trailing, 56)
+                            .padding(.bottom, 12)
+                    }
+                }
         }
         .task(id: location != nil) { await location?.track() }
-        .frame(height: 240)
+        .frame(height: Self.height)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .contentShape(Rectangle())
         .gesture(HorizontalPan { translation in
@@ -545,15 +619,17 @@ struct FlightRouteMap: View {
         .accessibilityAction { openGlobe() }
     }
 
-    private func canvas(progress: Double?, device: GeoPoint?) -> some View {
+    private func canvas(progress: Double?, device: DeviceLocation.Position?, night: Date?) -> some View {
         Canvas { context, size in
             let projection = projection(in: size)
-            GlobeRenderer(data: data, projection: projection, selection: nil, showsLabels: false, progress: progress, device: device).draw(in: &context)
+            GlobeRenderer(data: data, projection: projection, selection: nil, showsLabels: false, progress: progress, device: device, night: night).draw(in: &context)
+            var labels = context
+            for _ in 0..<2 { labels.addFilter(.shadow(color: Palette.globeLand, radius: 1.5)) }
             let from = projection.rotated(route.fromPoint), to = projection.rotated(route.toPoint)
             for (code, position, isLeft) in [(route.from, from, from.x < to.x), (route.to, to, to.x <= from.x)] where position.z >= 0 {
                 let point = projection.screen(position)
                 let label = Text(verbatim: code).font(.caption2.weight(.semibold)).foregroundStyle(Palette.accent)
-                context.draw(label, at: CGPoint(x: point.x + (isLeft ? -8 : 8), y: point.y), anchor: isLeft ? .trailing : .leading)
+                labels.draw(label, at: CGPoint(x: point.x + (isLeft ? -8 : 8), y: point.y), anchor: isLeft ? .trailing : .leading)
             }
         }
     }
@@ -575,9 +651,9 @@ struct FlightRouteMap: View {
         let points = Projection(view: view, center: .zero, radius: 1).arc(from: route.fromPoint, to: route.toPoint).joined()
         let minX = points.map(\.x).min() ?? 0, maxX = points.map(\.x).max() ?? 0
         let minY = points.map(\.y).min() ?? 0, maxY = points.map(\.y).max() ?? 0
-        let fitted = min((size.width - 96) / max(maxX - minX, 1e-6), (size.height - 56) / max(maxY - minY, 1e-6))
+        let fitted = min((size.width - 96) / max(maxX - minX, 1e-6), (size.height - Self.insets.top - Self.insets.bottom - 24) / max(maxY - minY, 1e-6))
         let radius = min(fitted, min(size.width, size.height) * 7.5)
-        let center = CGPoint(x: size.width / 2 - radius * (minX + maxX) / 2, y: size.height / 2 - radius * (minY + maxY) / 2)
+        let center = CGPoint(x: size.width / 2 - radius * (minX + maxX) / 2, y: (size.height + Self.insets.top - Self.insets.bottom) / 2 - radius * (minY + maxY) / 2)
         view.lon += rotation
         return Projection(view: view, center: center, radius: radius)
     }
@@ -688,7 +764,7 @@ private struct GlobeScreen: View {
         let projection = projection()
         GeometryReader { geometry in
             TimelineView(.periodic(from: .now, by: 10)) { timeline in
-                let renderer = GlobeRenderer(data: data, projection: projection, selection: selection, progress: route?.progress(timeline.date), device: route?.location?.position(at: timeline.date), detail: detail, size: size)
+                let renderer = GlobeRenderer(data: data, projection: projection, selection: selection, progress: route?.progress(timeline.date), device: route?.location?.position(at: timeline.date), night: route?.showsNight == true ? timeline.date : nil, detail: detail, size: size)
                 Canvas { context, _ in
                     renderer.draw(in: &context)
                 }
@@ -756,7 +832,7 @@ private struct GlobeScreen: View {
         .onDisappear { spin?.cancel() }
     }
 
-    private var devicePosition: GeoPoint? { route?.location?.position(at: .now) }
+    private var devicePosition: GeoPoint? { route?.location?.position(at: .now)?.point }
 
     private var currentPosition: GeoPoint? {
         if let devicePosition { return devicePosition }

@@ -247,6 +247,23 @@
         }
       }
     },
+    "action.more": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mehr"
+          }
+        }
+      }
+    },
     "action.save": {
       "extractionState": "manual",
       "localizations": {
@@ -1471,23 +1488,6 @@
         }
       }
     },
-    "bags.checked": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bags checked"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gepäck aufgegeben"
-          }
-        }
-      }
-    },
     "bags.footer": {
       "extractionState": "manual",
       "localizations": {
@@ -1998,23 +1998,6 @@
         }
       }
     },
-    "detail.actual": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Actual"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tatsächlich"
-          }
-        }
-      }
-    },
     "detail.aircraft": {
       "extractionState": "manual",
       "localizations": {
@@ -2045,23 +2028,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Typ"
-          }
-        }
-      }
-    },
-    "detail.arrival": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arrival"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ankunft"
           }
         }
       }
@@ -2134,23 +2100,6 @@
         }
       }
     },
-    "detail.departure": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Departure"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abflug"
-          }
-        }
-      }
-    },
     "detail.distance": {
       "extractionState": "manual",
       "localizations": {
@@ -2185,19 +2134,53 @@
         }
       }
     },
-    "detail.expected": {
+    "detail.gate_unknown": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Expected"
+            "value": "No gate yet"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erwartet"
+            "value": "Noch kein Gate"
+          }
+        }
+      }
+    },
+    "detail.bags": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bags"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gepäck"
+          }
+        }
+      }
+    },
+    "detail.bags_checked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checked"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufgegeben"
           }
         }
       }
@@ -2219,40 +2202,6 @@
         }
       }
     },
-    "detail.forecast %lld": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "About %lld min late"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Etwa %lld Min. später"
-          }
-        }
-      }
-    },
-    "detail.forecast.footer": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Our own forecast from the inbound aircraft and a minimum turnaround time, not an airline announcement."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eigene Prognose aus dem Zubringerflug und einer Mindest-Umlaufzeit, keine Angabe der Airline."
-          }
-        }
-      }
-    },
     "detail.live_activity.end": {
       "extractionState": "manual",
       "localizations": {
@@ -2266,23 +2215,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Live-Aktivität beenden"
-          }
-        }
-      }
-    },
-    "detail.live_activity.footer": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Starts automatically a few hours before departure and ends 30 minutes after arrival at the gate."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Startet automatisch einige Stunden vor Abflug und endet 30 Minuten nach Ankunft am Gate."
           }
         }
       }
@@ -2389,40 +2321,6 @@
         }
       }
     },
-    "detail.route": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Route"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Route"
-          }
-        }
-      }
-    },
-    "detail.scheduled": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scheduled"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Geplant"
-          }
-        }
-      }
-    },
     "detail.seats_add": {
       "extractionState": "manual",
       "localizations": {
@@ -2436,23 +2334,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Platz und Boarding-Gruppe eintragen"
-          }
-        }
-      }
-    },
-    "detail.seats_edit": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edit"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bearbeiten"
           }
         }
       }
@@ -3575,23 +3456,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gate geändert"
-          }
-        }
-      }
-    },
-    "label.not_known_yet": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not known yet"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Noch nicht bekannt"
           }
         }
       }
@@ -4891,23 +4755,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Annulliert"
-          }
-        }
-      }
-    },
-    "status.delay_short %lld": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "+%lld min"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "+%lld Min."
           }
         }
       }

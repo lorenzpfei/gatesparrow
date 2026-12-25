@@ -23,66 +23,43 @@ struct FlightDetailView: View {
     }
 
     var body: some View {
-        List {
-            if isOffline {
-                OfflineNotice(since: APIClient.cachedAt("flights/\(flightId)"))
-            }
-            if let errorMessage {
-                Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.critical)
-            }
-            if let flight, let p = flight.presentation {
-                headline(p)
-                if let minutes = p.forecastMinutes {
-                    forecast(minutes)
-                }
-                seatsSection(flight)
-                departureSection(flight, p)
-                arrivalSection(flight, p)
-                if let map = FlightRouteMap(flight: flight, namespace: routeNamespace, location: location(for: flight), progress: { progress(of: flight, at: $0) }, open: { view, radius in
-                    routeView = view
-                    routeRadius = radius
-                    showsRoute = true
-                }) {
-                    Section {
-                        map.listRowInsets(EdgeInsets())
-                    } header: {
-                        Text("detail.route")
-                    } footer: {
-                        if location(for: flight)?.position(at: .now) != nil {
-                            Text("route.position_gps")
-                        } else if progress(of: flight, at: .now) != nil {
-                            Text("route.position_estimated")
+        let map = flight.flatMap(routeMap)
+        ScrollView {
+            VStack(spacing: 16) {
+                map
+                VStack(alignment: .leading, spacing: 12) {
+                    if isOffline {
+                        OfflineNotice(since: APIClient.cachedAt("flights/\(flightId)")).font(.footnote)
+                    }
+                    if let errorMessage {
+                        Label(errorMessage, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Palette.critical)
+                    }
+                    if let flight {
+                        if let p = flight.presentation {
+                            headline(flight, p)
+                            JourneyCard(flight: flight, p: p)
+                        } else {
+                            Text("detail.pending \(flight.date)").foregroundStyle(Palette.inkSecondary)
                         }
+                        travelCard(flight)
+                        moreCard(flight)
                     }
                 }
-                liveActivitySection(flight)
-                aircraftSection(flight)
-                eventsSection(flight)
-            } else if let flight {
-                Section {
-                    Text("detail.pending \(flight.date)").foregroundStyle(Palette.inkSecondary)
-                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
             }
         }
+        .ignoresSafeArea(edges: map == nil ? [] : .top)
+        .background(Color(.systemGroupedBackground))
         .navigationTitle(flight?.attributes?.ident ?? flight?.ident ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let flight {
-                ToolbarItem(placement: .principal) {
-                    let ident = flight.attributes?.ident ?? flight.ident
-                    HStack(spacing: 6) {
-                        AirlineMark(code: airlineDesignator(of: ident))
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(ident).font(.headline)
-                            if let airline = AirlineDirectory.name(for: airlineDesignator(of: ident)) {
-                                Text(airline).font(.caption).foregroundStyle(Palette.inkSecondary).lineLimit(1)
-                            }
-                        }
-                    }
-                }
-            }
+            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
             ToolbarItem(placement: .primaryAction) {
-                Button("action.delete", systemImage: "trash") { isConfirmingDelete = true }
+                Menu("action.more", systemImage: "ellipsis") {
+                    if let flight { liveActivityButton(flight) }
+                    Button("action.delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
+                }
             }
         }
         .confirmationDialog("detail.delete.confirm", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
@@ -106,13 +83,21 @@ struct FlightDetailView: View {
                 }
             }
         }
-        .globeFullScreen(isPresented: $showsRoute, namespace: routeNamespace, view: routeView, route: RouteGlobe(radius: routeRadius, location: flight.flatMap(location)) { date in
+        .globeFullScreen(isPresented: $showsRoute, namespace: routeNamespace, view: routeView, route: RouteGlobe(radius: routeRadius, location: flight.flatMap(location), showsNight: flight?.archived == false) { date in
             flight.flatMap { progress(of: $0, at: date) }
         }) {
             GlobeData(flights: flight.map { [$0] } ?? [], stays: [], visited: [])
         }
         .refreshable { await load() }
         .task { await load() }
+    }
+
+    private func routeMap(_ flight: Flight) -> FlightRouteMap? {
+        FlightRouteMap(flight: flight, namespace: routeNamespace, location: location(for: flight), progress: { progress(of: flight, at: $0) }, open: { view, radius in
+            routeView = view
+            routeRadius = radius
+            showsRoute = true
+        })
     }
 
     private func progress(of flight: Flight, at date: Date) -> Double? {
@@ -146,171 +131,289 @@ struct FlightDetailView: View {
         photo = await AircraftPhotoLoader.photo(for: registration)
     }
 
-    private func headline(_ p: FlightPresentation) -> some View {
-        Section {
-            VStack(alignment: .leading, spacing: 6) {
-                if let countdown = p.countdown {
-                    Text(countdown.label).font(.subheadline).foregroundStyle(Palette.inkSecondary)
-                    CountdownText(target: countdown.target, fontSize: 40)
-                } else {
-                    Text(p.status).font(.title.weight(.bold)).foregroundStyle(p.isCancelled ? Palette.critical : Palette.accent)
-                }
-                FlightNote(flight: p).font(.subheadline)
+    private func headline(_ flight: Flight, _ p: FlightPresentation) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                AirlineMark(code: p.airlineCode, size: 18)
+                Text(verbatim: [AirlineDirectory.name(for: p.airlineCode), p.attributes.ident].compactMap { $0 }.joined(separator: " "))
             }
-            .padding(.vertical, 4)
-        }
-    }
-
-    private func forecast(_ minutes: Int) -> some View {
-        Section {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "clock.badge.questionmark").foregroundStyle(Palette.inkSecondary)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("detail.forecast \(minutes)").font(.headline)
-                    Text("detail.forecast.footer").font(.subheadline).foregroundStyle(Palette.inkSecondary)
-                }
+            .font(.subheadline)
+            .foregroundStyle(Palette.inkSecondary)
+            Text("route.from_to \(flight.snapshot?.origin?.city ?? p.attributes.originIata) \(flight.snapshot?.destination?.city ?? p.attributes.destinationIata)")
+                .font(.title3.weight(.semibold))
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) { status(p) }
+                VStack(alignment: .leading, spacing: 2) { status(p) }
             }
-            .padding(12)
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.inkSecondary, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-        }
-    }
-
-    private func departureSection(_ flight: Flight, _ p: FlightPresentation) -> some View {
-        Section {
-            StationView(
-                symbol: "airplane.departure",
-                code: p.attributes.originIata,
-                airport: flight.snapshot?.origin,
-                times: p.departure,
-                isActual: p.state.actualOut != nil,
-                cancelled: p.isCancelled,
-                terminal: p.state.terminalOrigin,
-                gate: p.state.gateOrigin,
-                sign: p.state.gateOrigin.map { .init(value: $0, kind: .departureGate, changed: p.gateChanged) },
-                previousGate: p.previousGate
-            )
-        } header: {
-            Text("detail.departure")
-        } footer: {
-            VStack(alignment: .leading, spacing: 4) {
-                if let out = p.departure.scheduled, let arrival = p.arrival.scheduled, arrival > out {
-                    Text("detail.flight_time \(Date.ComponentsFormatStyle(style: .abbreviated, fields: [.hour, .minute]).format(out..<arrival))")
-                }
-                sourceNote(flight, p)
+            if let minutes = p.forecastMinutes {
+                ForecastNote(minutes: minutes, calm: true).padding(.top, 3)
             }
         }
     }
 
     @ViewBuilder
-    private func sourceNote(_ flight: Flight, _ p: FlightPresentation) -> some View {
-        if flight.source?.provider == "schedule" {
-            Text("detail.source.schedule")
-        } else if let source = flight.source, let updated = source.updatedAt {
-            let time = updated.formatted(date: .omitted, time: .shortened)
-            if source.provider == "airport" {
-                Text("detail.source.airport \(flight.snapshot?.origin?.city ?? p.attributes.originIata) \(time)")
-            } else {
-                Text("detail.source.flightaware \(time)")
-            }
+    private func status(_ p: FlightPresentation) -> some View {
+        if let countdown = p.countdown {
+            CountdownLabel(countdown: countdown, fontSize: 15)
+        } else {
+            Text(p.status).font(.subheadline.weight(.semibold)).foregroundStyle(p.isCancelled ? Palette.critical : Palette.accent)
         }
-        if p.state.boardingEstimated {
-            Text("detail.source.boarding_estimated")
+        if !p.hasLanded || p.note != nil {
+            FlightNote(flight: p).font(.subheadline)
         }
     }
 
-    private func arrivalSection(_ flight: Flight, _ p: FlightPresentation) -> some View {
-        Section {
-            StationView(
-                symbol: "airplane.arrival",
-                code: p.attributes.destinationIata,
-                airport: flight.snapshot?.destination,
-                times: p.arrival,
-                isActual: p.state.actualIn != nil,
-                cancelled: p.isCancelled,
-                terminal: p.state.terminalDestination,
-                gate: p.state.gateDestination,
-                sign: p.state.gateDestination.map { .init(value: $0, kind: .arrivalGate, changed: false) },
-                dayOffset: p.arrivalDayOffset
-            )
-            HStack {
-                Text(LocalizedStringKey(p.state.baggageDelivering ? "label.baggage_arriving" : "label.baggage_belt"))
-                Spacer()
-                if let belt = p.state.baggageClaim {
-                    SignView(sign: .init(value: belt, kind: .baggageBelt, changed: false))
+    @ViewBuilder
+    private func liveActivityButton(_ flight: Flight) -> some View {
+        if store.hasLocalLiveActivity(for: flight) {
+            Button("detail.live_activity.end", systemImage: "stop.circle") {
+                Task {
+                    await store.endLiveActivity(for: flight)
+                    await load()
+                }
+            }
+        } else {
+            Button("detail.live_activity.start", systemImage: "play.circle") {
+                do {
+                    try store.startLiveActivity(for: flight)
+                    Task { await load() }
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+            }
+            .disabled(flight.archived || !ActivityAuthorizationInfo().areActivitiesEnabled)
+        }
+    }
+
+    private func travelCard(_ flight: Flight) -> some View {
+        let seats = flight.seats ?? []
+        return Button { isEditingSeats = true } label: {
+            VStack(spacing: 0) {
+                if seats.isEmpty && flight.boardingGroup == nil && flight.checkedBags == nil {
+                    DetailRow(title: Text("detail.seats_add"), showsChevron: true) { EmptyView() }
                 } else {
-                    Text("label.not_known_yet").foregroundStyle(Palette.inkSecondary)
+                    DetailRow(title: Text("detail.my_seat"), showsChevron: true) {
+                        if seats.isEmpty { Text(verbatim: "–").foregroundStyle(Palette.inkSecondary) }
+                        Text(verbatim: seats.joined(separator: " ")).fontWeight(.semibold)
+                        if seats.count == 1, let position = SeatPosition.of(seats[0], aircraftType: flight.snapshot?.aircraftType) {
+                            Text(position.label).foregroundStyle(Palette.inkSecondary)
+                        }
+                    }
+                    if let group = flight.boardingGroup {
+                        Divider()
+                        DetailRow(title: Text("seats.group")) { Text(verbatim: group).fontWeight(.semibold) }
+                    }
+                    if let checked = flight.checkedBags {
+                        Divider()
+                        DetailRow(title: Text("detail.bags")) {
+                            Text(LocalizedStringKey(checked ? "detail.bags_checked" : "bags.carry_on_only")).fontWeight(.semibold)
+                        }
+                    }
                 }
             }
-            if let exit = p.state.arrivalExit {
-                HStack {
-                    Text("label.exit")
-                    Spacer()
-                    SignView(sign: .init(value: exit, kind: .exit, changed: false))
-                }
-            }
-        } header: {
-            Text("detail.arrival")
+            .detailCard()
         }
+        .buttonStyle(.plain)
     }
 
-    private func liveActivitySection(_ flight: Flight) -> some View {
-        Section {
-            if store.hasLocalLiveActivity(for: flight) {
-                Button("detail.live_activity.end", systemImage: "stop.circle") {
-                    Task {
-                        await store.endLiveActivity(for: flight)
-                        await load()
+    @ViewBuilder
+    private func moreCard(_ flight: Flight) -> some View {
+        let latest = HistoryEntry.entries(for: flight).first
+        let type = flight.snapshot?.aircraftType.map { AircraftTypes.name(for: $0) ?? $0 }
+        let hasAircraft = type != nil || flight.snapshot?.registration != nil || photo != nil
+        if hasAircraft || latest != nil {
+            VStack(spacing: 0) {
+                if hasAircraft {
+                    NavigationLink {
+                        AircraftView(flight: flight, photo: photo)
+                    } label: {
+                        HStack(spacing: 12) {
+                            if let image = photo?.image {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 64, height: 44)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .accessibilityHidden(true)
+                            }
+                            VStack(alignment: .leading, spacing: 1) {
+                                if let type { Text(verbatim: type).fontWeight(.semibold) } else { Text("detail.aircraft").fontWeight(.semibold) }
+                                if let registration = flight.snapshot?.registration {
+                                    Text(verbatim: registration).font(.footnote).foregroundStyle(Palette.inkSecondary)
+                                }
+                                if let photo {
+                                    Text("detail.photo_credit \(photo.photographer)").font(.caption2).foregroundStyle(Palette.inkSecondary)
+                                }
+                            }
+                            Spacer(minLength: 8)
+                            RowChevron()
+                        }
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
                     }
                 }
-            } else {
-                Button("detail.live_activity.start", systemImage: "play.circle") {
-                    do {
-                        try store.startLiveActivity(for: flight)
-                        Task { await load() }
-                    } catch {
-                        errorMessage = error.localizedDescription
+                if hasAircraft, latest != nil { Divider() }
+                if let latest {
+                    NavigationLink {
+                        HistoryView(flight: flight)
+                    } label: {
+                        DetailRow(title: Text("detail.events"), showsChevron: true) {
+                            Text("\(Text(latest.title)), \(Text(latest.date, format: .dateTime.hour().minute()))")
+                                .font(.subheadline)
+                                .foregroundStyle(Palette.inkSecondary)
+                                .lineLimit(1)
+                        }
                     }
                 }
-                .disabled(flight.archived || !ActivityAuthorizationInfo().areActivitiesEnabled)
             }
-        } footer: {
-            Text("detail.live_activity.footer")
+            .buttonStyle(.plain)
+            .detailCard()
         }
     }
+}
 
-    private func seatsSection(_ flight: Flight) -> some View {
-        Section("detail.my_seat") {
-            ForEach(flight.seats ?? [], id: \.self) { seat in
-                HStack(spacing: 10) {
-                    Image(systemName: "carseat.right.fill").foregroundStyle(Palette.inkSecondary)
-                    Text(seat).font(.system(.title3, design: .rounded).weight(.bold))
-                    if let position = SeatPosition.of(seat, aircraftType: flight.snapshot?.aircraftType) {
-                        Text(position.label).foregroundStyle(Palette.inkSecondary)
-                    }
-                }
-            }
-            if let group = flight.boardingGroup {
-                LabeledContent("seats.group") {
-                    Text(group).font(.system(.body, design: .rounded).weight(.bold)).foregroundStyle(Palette.accent)
-                }
-            }
-            if let checked = flight.checkedBags {
-                Label(LocalizedStringKey(checked ? "bags.checked" : "bags.carry_on_only"), systemImage: checked ? "suitcase.rolling.fill" : "backpack.fill")
-            }
-            let isEmpty = (flight.seats ?? []).isEmpty && flight.boardingGroup == nil && flight.checkedBags == nil
-            Button(LocalizedStringKey(isEmpty ? "detail.seats_add" : "detail.seats_edit"), systemImage: "pencil") {
-                isEditingSeats = true
-            }
+private extension View {
+    func detailCard() -> some View {
+        padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+private struct RowChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.tertiary)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct DetailRow<Value: View>: View {
+    let title: Text
+    var showsChevron = false
+    @ViewBuilder let value: Value
+
+    var body: some View {
+        HStack(spacing: 6) {
+            title
+            Spacer(minLength: 12)
+            value
+            if showsChevron { RowChevron() }
         }
+        .frame(minHeight: 46)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct JourneyCard: View {
+    let flight: Flight
+    let p: FlightPresentation
+    @ScaledMetric(relativeTo: .body) private var timeWidth: CGFloat = 58
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            stop(times: p.departure, isReached: p.hasLeftGate, city: flight.snapshot?.origin?.city ?? p.attributes.originIata, details: departureDetails, sign: departureSign)
+            HStack(spacing: 12) {
+                Color.clear.frame(width: timeWidth, height: 1)
+                Rectangle().fill(Color(.separator)).frame(width: 1.5).frame(width: 9)
+                if let duration {
+                    Text("detail.flight_time \(duration)").font(.footnote).foregroundStyle(Palette.inkSecondary).padding(.vertical, 12)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: 28)
+            stop(times: p.arrival, isReached: p.hasLanded, city: flight.snapshot?.destination?.city ?? p.attributes.destinationIata, details: arrivalDetails, sign: p.hasLanded ? p.sign : nil, dayOffset: p.arrivalDayOffset)
+        }
+        .padding(.vertical, 14)
+        .detailCard()
+    }
+
+    private func stop(times: FlightPresentation.Times, isReached: Bool, city: String, details: Text?, sign: FlightPresentation.Sign?, dayOffset: Int = 0) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 1) {
+                if let display = times.display {
+                    HStack(spacing: 1) {
+                        Text(localTime(display, in: times.timeZone)).fontWeight(.semibold).strikethrough(p.isCancelled)
+                        DayOffsetMark(days: dayOffset)
+                    }
+                    .foregroundStyle(p.isCancelled ? Palette.inkSecondary : times.tone.color)
+                }
+                if times.isLate, !p.isCancelled, let scheduled = times.scheduled {
+                    Text(localTime(scheduled, in: times.timeZone)).font(.caption).strikethrough().foregroundStyle(Palette.inkSecondary)
+                }
+            }
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(width: timeWidth, alignment: .leading)
+            Circle()
+                .strokeBorder(isReached ? Palette.accent : Palette.inkSecondary, lineWidth: 2)
+                .background(Circle().fill(isReached ? Palette.accent : .clear))
+                .frame(width: 9, height: 9)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 }
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: city).fontWeight(.semibold)
+                details?.font(.footnote).foregroundStyle(Palette.inkSecondary)
+            }
+            Spacer(minLength: 0)
+            if let sign { SignView(sign: sign) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var duration: String? {
+        guard let out = p.departure.display, let landing = p.arrival.display, landing > out else { return nil }
+        return Date.ComponentsFormatStyle(style: .abbreviated, fields: [.hour, .minute]).format(out..<landing)
+    }
+
+    private var departureSign: FlightPresentation.Sign? {
+        guard !p.hasLeftGate, !p.isCancelled else { return nil }
+        return p.state.gateOrigin.map { .init(value: $0, kind: .departureGate, changed: p.gateChanged) }
+    }
+
+    private var departureDetails: Text? {
+        if departureSign != nil, let previous = p.previousGate {
+            return Text("\(Text("label.gate_changed")) \(Text(previous).strikethrough())")
+        }
+        return joined([terminal(p.state.terminalOrigin), departureSign == nil ? gate(p.state.gateOrigin) : nil])
+    }
+
+    private var arrivalDetails: Text? {
+        let gate = gate(p.state.gateDestination) ?? (p.hasLanded ? nil : String(localized: "detail.gate_unknown"))
+        let shown = p.hasLanded ? p.sign?.kind : nil
+        let belt = shown == .baggageBelt ? nil : p.state.baggageClaim.map { "\(String(localized: "label.baggage_belt")) \($0)" }
+        let exit = shown == .exit ? nil : p.state.arrivalExit.map { "\(String(localized: "label.exit")) \($0)" }
+        return joined([terminal(p.state.terminalDestination), gate, belt, exit])
+    }
+
+    private func terminal(_ value: String?) -> String? { value.map { "\(String(localized: "label.terminal")) \($0)" } }
+
+    private func gate(_ value: String?) -> String? { value.map { "\(String(localized: "label.gate")) \($0)" } }
+
+    private func joined(_ parts: [String?]) -> Text? {
+        let known = parts.compactMap { $0 }
+        return known.isEmpty ? nil : Text(verbatim: known.joined(separator: " · "))
+    }
+}
+
+private struct AircraftView: View {
+    let flight: Flight
+    let photo: AircraftPhoto?
+
+    var body: some View {
+        List { aircraftSection(flight) }
+            .navigationTitle("detail.aircraft")
+            .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder
     private func aircraftSection(_ flight: Flight) -> some View {
         let operatedBy = operatedBy(flight)
         if let snapshot = flight.snapshot, snapshot.aircraftType != nil || snapshot.registration != nil || photo != nil || operatedBy != nil {
-            Section("detail.aircraft") {
+            Section {
                 if let photo, let image = photo.image {
                     VStack(alignment: .leading, spacing: 6) {
                         Image(uiImage: image)
@@ -381,12 +484,39 @@ struct FlightDetailView: View {
         ].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
+}
+
+private struct HistoryView: View {
+    let flight: Flight
+
+    var body: some View {
+        List { eventsSection(flight) }
+            .navigationTitle("detail.events")
+            .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder
+    private func sourceNote(_ flight: Flight, _ p: FlightPresentation) -> some View {
+        if flight.source?.provider == "schedule" {
+            Text("detail.source.schedule")
+        } else if let source = flight.source, let updated = source.updatedAt {
+            let time = updated.formatted(date: .omitted, time: .shortened)
+            if source.provider == "airport" {
+                Text("detail.source.airport \(flight.snapshot?.origin?.city ?? p.attributes.originIata) \(time)")
+            } else {
+                Text("detail.source.flightaware \(time)")
+            }
+        }
+        if p.state.boardingEstimated {
+            Text("detail.source.boarding_estimated")
+        }
+    }
 
     @ViewBuilder
     private func eventsSection(_ flight: Flight) -> some View {
         let entries = HistoryEntry.entries(for: flight)
         if !entries.isEmpty {
-            Section("detail.events") {
+            Section {
                 ForEach(entries) { entry in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Image(systemName: entry.symbol)
@@ -415,97 +545,12 @@ struct FlightDetailView: View {
                             .foregroundStyle(Palette.inkSecondary)
                     }
                 }
-            }
-        }
-    }
-}
-
-private struct StationView: View {
-    let symbol: String
-    let code: String
-    let airport: Flight.Airport?
-    let times: FlightPresentation.Times
-    let isActual: Bool
-    let cancelled: Bool
-    let terminal: String?
-    let gate: String?
-    let sign: FlightPresentation.Sign?
-    var previousGate: String? = nil
-    var dayOffset = 0
-
-    private var timeLabel: LocalizedStringKey {
-        if isActual { return "detail.actual" }
-        return times.isLate ? "detail.expected" : "detail.scheduled"
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol).foregroundStyle(Palette.inkSecondary)
-                Text(code).fontWeight(.bold)
-                if let name = airport?.city ?? airport?.name {
-                    Text(name).foregroundStyle(Palette.inkSecondary).lineLimit(1)
-                }
-            }
-            .font(.subheadline)
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        if let display = times.display {
-                            Text(localTime(display, in: times.timeZone))
-                                .font(.system(size: 34, weight: .bold, design: .rounded))
-                                .strikethrough(cancelled)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                            DayOffsetMark(days: dayOffset)
-                        }
-                        if times.isLate, !cancelled, let scheduled = times.scheduled {
-                            Text(localTime(scheduled, in: times.timeZone))
-                                .font(.subheadline)
-                                .strikethrough()
-                                .foregroundStyle(Palette.inkSecondary)
-                        }
-                    }
-                    .monospacedDigit()
-                    HStack(spacing: 4) {
-                        if let late = times.lateMinutes, !cancelled {
-                            HStack(spacing: 2) {
-                                Image(systemName: "clock")
-                                Text("status.delay_short \(late)")
-                            }
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Palette.warning)
-                        }
-                        Text(timeLabel)
-                        if let terminal {
-                            Text(verbatim: "·")
-                            Text("label.terminal")
-                            Text(terminal)
-                        }
-                    }
-                    .font(.caption)
-                    .foregroundStyle(Palette.inkSecondary)
-                }
-                Spacer(minLength: 8)
-                VStack(alignment: .trailing, spacing: 2) {
-                    if let sign {
-                        SignView(sign: sign, size: .large)
-                    } else {
-                        Text(gate ?? "–")
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
-                    }
-                    HStack(spacing: 4) {
-                        Text(LocalizedStringKey(sign?.changed == true ? "label.gate_changed" : "label.gate"))
-                        if let previousGate {
-                            Text(previousGate).strikethrough()
-                        }
-                    }
-                    .font(.caption)
-                    .foregroundStyle(Palette.inkSecondary)
+            } footer: {
+                if let p = flight.presentation {
+                    VStack(alignment: .leading, spacing: 4) { sourceNote(flight, p) }
                 }
             }
         }
-        .padding(.vertical, 4)
     }
 }
 
