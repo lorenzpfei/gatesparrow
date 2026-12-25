@@ -4,6 +4,7 @@ import type { Tracker, FlightRow } from "./tracker.ts";
 const LOCK_SECONDS = 280;
 const WORK_BUDGET_MS = 200_000;
 const ERROR_RETRY_MS = 5 * 60_000;
+const MAX_ERROR_RETRY_MS = 6 * 3600_000;
 const MAX_GATE_TTL_SECONDS = 6 * 3600;
 const GATE_KEY = "next-due-at";
 
@@ -31,6 +32,8 @@ export async function invalidateSchedule(): Promise<void> {
     await cache().delete(GATE_KEY);
   } catch {}
 }
+
+export const errorRetryDelayMs = (failures: number): number => Math.min(MAX_ERROR_RETRY_MS, ERROR_RETRY_MS * 2 ** (failures - 1));
 
 export type TickResult = { status: "idle" | "locked" | "budget_exhausted" | "done"; polled: number };
 
@@ -61,9 +64,11 @@ export async function tick(tracker: Tracker, startedAt = Date.now()): Promise<Ti
       polled++;
       try {
         await tracker.poll(flight, Date.now());
+        if (flight.poll_failures > 0) await sql`update flights set poll_failures = 0 where id = ${flight.id}`;
       } catch (error) {
         tracker.log.error({ err: error, flightId: flight.id }, "poll failed");
-        await sql`update flights set next_poll_at = ${new Date(Date.now() + ERROR_RETRY_MS)} where id = ${flight.id}`;
+        const failures = flight.poll_failures + 1;
+        await sql`update flights set poll_failures = ${failures}, next_poll_at = ${new Date(Date.now() + errorRetryDelayMs(failures))} where id = ${flight.id}`;
       }
     }
 

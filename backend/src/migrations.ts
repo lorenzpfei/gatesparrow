@@ -350,4 +350,10 @@ alter table flights drop column live_activity_arrival_start_sent_at;
 alter table flights drop column live_activity_arrival_start_retried;
 `,
   },
+  {
+    name: "022_poll_failures",
+    sql: `
+alter table flights add column poll_failures integer not null default 0;
+`,
+  },
 ];

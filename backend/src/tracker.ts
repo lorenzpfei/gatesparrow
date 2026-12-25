@@ -25,6 +25,7 @@ export type FlightRow = {
   inbound_fa_flight_id: string | null;
   state: FlightState;
   next_poll_at: Date | null;
+  poll_failures: number;
   archived: boolean;
   replay: boolean;
   alerted_delay_minutes: number;
@@ -66,6 +67,12 @@ const liveGateStatus = (flight: FlightRow, now: number): GateStatus | null => (h
 
 const hasLiveArrivalData = (flight: FlightRow, now: number): boolean =>
   flight.arrival_data_at !== null && now - flight.arrival_data_at.getTime() <= GATE_STATUS_MAX_AGE_MS;
+
+// A Live Activity re-renders without a push only once, at its stale date. The app then shows the flight as airborne.
+export const staleAt = (s: FlightSnapshot, now: number, interval: number): number => {
+  const out = expectedOutMs(s);
+  return s.actualOff || out === null ? now + 2 * interval : Math.max(out, now) + 16 * MINUTE;
+};
 
 const inAirportWindow = (s: FlightSnapshot, now: number): boolean => inDepartureWindow(s, now) || inArrivalWindow(s, now);
 
@@ -219,7 +226,7 @@ export class Tracker {
         }
         const refreshDue = now - Number(activity.last_push_timestamp) * 1000 >= interval;
         if (!alert && !refreshDue && sameDisplay(activity.last_content_state, state)) continue;
-        const payload = updatePayload(this.timestamp(activity, now), state, now + 2 * interval, alert);
+        const payload = updatePayload(this.timestamp(activity, now), state, staleAt(observation.snapshot, now, interval), alert);
         sent = (await this.pushToActivity(activity, payload, alert || stateChanged ? 10 : 5, state)) || sent;
       }
     }
@@ -263,7 +270,7 @@ export class Tracker {
     const state = buildContentState(observation, await this.previousGate(flight.id), now, (await this.travelers(flight.id)).get(userId));
     const interval = await this.pushInterval(observation, now);
     const alertKey = phase === "arrival" ? "alert.live_activity_landing" : "alert.live_activity_started";
-    const payload = startPayload(Math.floor(now / 1000), buildAttributes(flight.id, flight.ident, observation.snapshot), state, now + 2 * interval, alertKey);
+    const payload = startPayload(Math.floor(now / 1000), buildAttributes(flight.id, flight.ident, observation.snapshot), state, staleAt(observation.snapshot, now, interval), alertKey);
     const result = await this.apns.send({ token, pushType: "liveactivity", priority: 10, payload });
     this.log.info({ flightId: flight.id, userId, phase, status: result.status, reason: result.reason }, "push-to-start sent");
     if (result.status === 200) {
