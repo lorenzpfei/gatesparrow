@@ -45,7 +45,10 @@ struct GateSparrowApp: App {
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             appDelegate.store.takeSharedStayLink()
-            Task { await appDelegate.store.refresh() }
+            Task {
+                await appDelegate.store.refresh()
+                await appDelegate.store.updateLiveActivities()
+            }
         }
     }
 }

@@ -5,12 +5,12 @@ import WidgetKit
 struct FlightLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: FlightActivityAttributes.self) { context in
-            ActivityContentView(flight: FlightPresentation(attributes: context.attributes, state: context.state), isStale: context.isStale)
+            ActivityContentView(flight: presentation(context), isStale: context.isStale)
                 .environment(\.colorScheme, .dark)
                 .activityBackgroundTint(Palette.night)
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
-            let flight = FlightPresentation(attributes: context.attributes, state: context.state)
+            let flight = presentation(context)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     AirportTime(code: flight.attributes.originIata, times: flight.departure, alignment: .leading, cancelled: flight.isCancelled)
@@ -48,6 +48,11 @@ struct FlightLiveActivity: Widget {
             .keylineTint(Palette.accent)
         }
         .supplementalActivityFamilies([.small])
+    }
+
+    private func presentation(_ context: ActivityViewContext<FlightActivityAttributes>) -> FlightPresentation {
+        let flight = FlightPresentation(attributes: context.attributes, state: context.state)
+        return context.isStale ? flight.assumingTakeoff(at: .now) : flight
     }
 }
 

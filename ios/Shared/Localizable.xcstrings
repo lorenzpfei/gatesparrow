@@ -4334,6 +4334,23 @@
         }
       }
     },
+    "route.position_gps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your position from GPS."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Position per GPS."
+          }
+        }
+      }
+    },
     "route.results_prompt": {
       "extractionState": "manual",
       "localizations": {

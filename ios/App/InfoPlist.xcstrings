@@ -18,6 +18,23 @@
           }
         }
       }
+    },
+    "NSLocationWhenInUseUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GateSparrow shows your position on the flight map, even offline. Your location stays on this device."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GateSparrow zeigt deine Position auf der Flugkarte an, auch offline. Dein Standort bleibt auf diesem Gerät."
+          }
+        }
+      }
     }
   }
 }

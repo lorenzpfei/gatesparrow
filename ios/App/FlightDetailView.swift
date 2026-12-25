@@ -14,6 +14,7 @@ struct FlightDetailView: View {
     @State private var showsRoute = false
     @State private var routeView: GeoPoint?
     @State private var routeRadius = 0.0
+    @State private var deviceLocation = DeviceLocation()
     @Namespace private var routeNamespace
 
     init(flightId: Int) {
@@ -37,7 +38,7 @@ struct FlightDetailView: View {
                 seatsSection(flight)
                 departureSection(flight, p)
                 arrivalSection(flight, p)
-                if let map = FlightRouteMap(flight: flight, namespace: routeNamespace, progress: { progress(of: flight, at: $0) }, open: { view, radius in
+                if let map = FlightRouteMap(flight: flight, namespace: routeNamespace, location: location(for: flight), progress: { progress(of: flight, at: $0) }, open: { view, radius in
                     routeView = view
                     routeRadius = radius
                     showsRoute = true
@@ -47,7 +48,9 @@ struct FlightDetailView: View {
                     } header: {
                         Text("detail.route")
                     } footer: {
-                        if progress(of: flight, at: .now) != nil {
+                        if location(for: flight)?.position(at: .now) != nil {
+                            Text("route.position_gps")
+                        } else if progress(of: flight, at: .now) != nil {
                             Text("route.position_estimated")
                         }
                     }
@@ -103,7 +106,7 @@ struct FlightDetailView: View {
                 }
             }
         }
-        .globeFullScreen(isPresented: $showsRoute, namespace: routeNamespace, view: routeView, route: RouteGlobe(radius: routeRadius) { date in
+        .globeFullScreen(isPresented: $showsRoute, namespace: routeNamespace, view: routeView, route: RouteGlobe(radius: routeRadius, location: flight.flatMap(location)) { date in
             flight.flatMap { progress(of: $0, at: date) }
         }) {
             GlobeData(flights: flight.map { [$0] } ?? [], stays: [], visited: [])
@@ -113,7 +116,11 @@ struct FlightDetailView: View {
     }
 
     private func progress(of flight: Flight, at date: Date) -> Double? {
-        flight.presentation?.estimatedProgress(at: date, fetchedAt: APIClient.cachedAt("flights/\(flightId)"))
+        flight.presentation?.progress(at: date)
+    }
+
+    private func location(for flight: Flight) -> DeviceLocation? {
+        flight.presentation?.isTravelTime(at: .now) == true ? deviceLocation : nil
     }
 
     private func load() async {

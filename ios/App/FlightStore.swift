@@ -263,10 +263,21 @@ final class FlightStore {
     }
 
     func startLiveActivity(for flight: Flight) throws {
-        guard let attributes = flight.attributes, let state = flight.contentState else { return }
-        let activity = try Activity.request(attributes: attributes, content: ActivityContent(state: state, staleDate: nil), pushType: .token)
+        guard let presentation = flight.presentation else { return }
+        let activity = try Activity.request(attributes: presentation.attributes, content: ActivityContent(state: presentation.state, staleDate: presentation.staleDate(at: .now)), pushType: .token)
         endDuplicates(of: activity)
         observe(activity)
+    }
+
+    func updateLiveActivities() async {
+        for activity in Activity<FlightActivityAttributes>.activities where activity.activityState == .active || activity.activityState == .stale {
+            let flight = flights.first { $0.id == activity.attributes.flightId }
+            let shown = FlightPresentation(attributes: activity.attributes, state: activity.content.state)
+            // Offline the activity can be newer than the stored flight, because pushes reach it without the app.
+            let current = (isOffline ? nil : flight?.presentation) ?? shown.assumingTakeoff(at: .now, dataFrom: flight?.source?.updatedAt)
+            guard current.state != shown.state else { continue }
+            await activity.update(ActivityContent(state: current.state, staleDate: current.isAssumed ? .now : current.staleDate(at: .now)))
+        }
     }
 
     func endLiveActivity(for flight: Flight) async {

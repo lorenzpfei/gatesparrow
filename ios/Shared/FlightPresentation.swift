@@ -60,7 +60,8 @@ nonisolated struct FlightPresentation {
     }
 
     let attributes: FlightActivityAttributes
-    let state: FlightActivityAttributes.ContentState
+    var state: FlightActivityAttributes.ContentState
+    var isAssumed = false
 
     private static func date(_ seconds: Int?) -> Date? {
         seconds.map { Date(timeIntervalSince1970: TimeInterval($0)) }
@@ -132,21 +133,41 @@ nonisolated struct FlightPresentation {
     }
 
     var flightInterval: ClosedRange<Date>? {
-        guard let off = Self.date(state.actualOff), let on = Self.date(state.estimatedOn), on > off else { return nil }
+        guard let off = Self.date(state.actualOff), let on = Self.date(state.estimatedOn) ?? arrival.display?.addingTimeInterval(-10 * 60), on > off else { return nil }
         return off...on
     }
 
-    func estimatedProgress(at now: Date, fetchedAt: Date?) -> Double? {
-        guard !isCancelled, !hasLanded else { return nil }
-        if let interval = flightInterval {
-            return min(1, max(0, now.timeIntervalSince(interval.lowerBound) / interval.upperBound.timeIntervalSince(interval.lowerBound)))
-        }
-        guard let out = departure.display, let gateArrival = arrival.display, let fetchedAt else { return nil }
-        let takeoff = Self.date(state.actualOff) ?? out.addingTimeInterval(15 * 60)
-        let landing = Self.date(state.estimatedOn) ?? gateArrival.addingTimeInterval(-10 * 60)
-        // Offline on board the last data is from before takeoff. Newer data without a takeoff means the flight is still on the ground.
-        guard state.actualOff != nil || fetchedAt < takeoff, now >= takeoff, now < landing else { return nil }
-        return now.timeIntervalSince(takeoff) / landing.timeIntervalSince(takeoff)
+    func isTravelTime(at now: Date) -> Bool {
+        guard !isCancelled, let out = departure.display, let gateArrival = arrival.display else { return false }
+        return now >= out.addingTimeInterval(-3 * 3600) && now <= gateArrival.addingTimeInterval(6 * 3600)
+    }
+
+    // Offline on board no update ever reports the takeoff. While data still arrives, the flight stays on the ground.
+    func assumingTakeoff(at now: Date, dataFrom: Date? = nil) -> FlightPresentation {
+        guard state.actualOff == nil, !isCancelled, !hasLanded, state.status != "diverted",
+              let out = departure.display, let landing = Self.date(state.estimatedOn) ?? arrival.display?.addingTimeInterval(-10 * 60)
+        else { return self }
+        let leftGate = max(out, dataFrom ?? out)
+        let takeoff = leftGate.addingTimeInterval(15 * 60)
+        let lateLanding = landing.addingTimeInterval(leftGate.timeIntervalSince(out))
+        guard now >= takeoff, lateLanding > takeoff, now < lateLanding.addingTimeInterval(3 * 3600) else { return self }
+        var assumed = self
+        assumed.state.status = "airborne"
+        assumed.state.boardingEstimated = false
+        assumed.state.actualOff = Int(takeoff.timeIntervalSince1970)
+        assumed.state.estimatedOn = Int(lateLanding.timeIntervalSince1970)
+        assumed.isAssumed = true
+        return assumed
+    }
+
+    func staleDate(at now: Date) -> Date? {
+        guard state.actualOff == nil, let out = departure.display else { return nil }
+        return max(out, now).addingTimeInterval(16 * 60)
+    }
+
+    func progress(at now: Date) -> Double? {
+        guard !isCancelled, !hasLanded, let interval = flightInterval else { return nil }
+        return min(1, max(0, now.timeIntervalSince(interval.lowerBound) / interval.upperBound.timeIntervalSince(interval.lowerBound)))
     }
 
     var countdown: Countdown? {

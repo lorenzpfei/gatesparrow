@@ -55,7 +55,7 @@ struct Flight: Decodable, Identifiable {
 
     var presentation: FlightPresentation? {
         guard let attributes, let contentState else { return nil }
-        return FlightPresentation(attributes: attributes, state: contentState)
+        return FlightPresentation(attributes: attributes, state: contentState).assumingTakeoff(at: .now, dataFrom: source?.updatedAt)
     }
 }
 

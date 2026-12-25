@@ -394,7 +394,7 @@ struct FlightCard: View {
                 AirportTime(code: flight.attributes.destinationIata, times: flight.arrival, alignment: .trailing, cancelled: flight.isCancelled, dayOffset: flight.arrivalDayOffset)
             }
             FlightFooter(flight: flight)
-            if isStale {
+            if isStale || flight.isAssumed {
                 Label("activity.stale", systemImage: "exclamationmark.arrow.circlepath")
                     .font(.caption)
                     .foregroundStyle(Palette.inkSecondary)
