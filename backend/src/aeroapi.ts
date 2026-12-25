@@ -10,6 +10,9 @@ const SCHEDULES_COST_PER_RESULT_SET_USD = 0.02;
 const MIN_GAP_MS = 6_500;
 const RETRY_DELAYS_MS = [10_000, 30_000];
 
+// AeroAPI rejects fractional seconds with "Invalid end bound: type is incorrect".
+const timestamp = (date: Date) => date.toISOString().replace(/\.\d+Z$/, "Z");
+
 export class BudgetExhaustedError extends Error {
   constructor() {
     super("AeroAPI monthly budget exhausted");
@@ -52,12 +55,12 @@ export class AeroApi {
   }
 
   flightsByIdent(ident: string, start: Date, end: Date): Promise<AeroFlight[]> {
-    const params = new URLSearchParams({ ident_type: "designator", start: start.toISOString(), end: end.toISOString(), max_pages: "1" });
+    const params = new URLSearchParams({ ident_type: "designator", start: timestamp(start), end: timestamp(end), max_pages: "1" });
     return this.get<FlightsResponse>(`/flights/${encodeURIComponent(ident)}?${params}`, "/flights/{ident}").then((r) => r.flights);
   }
 
   async flightsBetween(origin: string, destination: string, start: Date, end: Date): Promise<AeroFlight[]> {
-    const params = new URLSearchParams({ type: "Airline", connection: "nonstop", start: start.toISOString(), end: end.toISOString(), max_pages: "2" });
+    const params = new URLSearchParams({ type: "Airline", connection: "nonstop", start: timestamp(start), end: timestamp(end), max_pages: "2" });
     const path = `/airports/${encodeURIComponent(origin)}/flights/to/${encodeURIComponent(destination)}?${params}`;
     const response = await this.get<RouteResponse>(path, "/airports/{id}/flights/to/{dest_id}");
     return response.flights.flatMap((flight) => (flight.segments.length === 1 ? flight.segments : []));
@@ -75,7 +78,7 @@ export class AeroApi {
         ? { airline: query.airline, flight_number: query.flightNumber, max_pages: "1" }
         : { origin: query.origin, destination: query.destination, include_codeshares: "false", max_pages: "2" },
     );
-    const path = `/schedules/${encodeURIComponent(start.toISOString())}/${encodeURIComponent(end.toISOString())}?${params}`;
+    const path = `/schedules/${encodeURIComponent(timestamp(start))}/${encodeURIComponent(timestamp(end))}?${params}`;
     const response = await this.get<SchedulesResponse>(path, "/schedules/{date_start}/{date_end}", SCHEDULES_COST_PER_RESULT_SET_USD);
     return response.scheduled;
   }
