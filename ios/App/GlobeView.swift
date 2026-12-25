@@ -37,7 +37,7 @@ struct GeoPoint {
     }
 }
 
-private enum Sun {
+enum Sun {
     static func overheadPoint(at date: Date) -> GeoPoint {
         let days = date.timeIntervalSince1970 / 86400 - 10957.5
         let degrees = Double.pi / 180
@@ -554,6 +554,7 @@ struct RouteGlobe {
     let radius: Double
     let location: DeviceLocation?
     let showsNight: Bool
+    let daylight: Daylight?
     let progress: (Date) -> Double?
 }
 
@@ -745,6 +746,7 @@ private struct GlobeScreen: View {
     @State private var size = CGSize.zero
 
     @State private var detail: MapDetail.Contents?
+    @State private var scrubbed: Date?
     private let route: RouteGlobe?
 
     init(data: GlobeData, initialView: GeoPoint, route: RouteGlobe?) {
@@ -764,7 +766,7 @@ private struct GlobeScreen: View {
         let projection = projection()
         GeometryReader { geometry in
             TimelineView(.periodic(from: .now, by: 10)) { timeline in
-                let renderer = GlobeRenderer(data: data, projection: projection, selection: selection, progress: route?.progress(timeline.date), device: route?.location?.position(at: timeline.date), night: route?.showsNight == true ? timeline.date : nil, detail: detail, size: size)
+                let renderer = GlobeRenderer(data: data, projection: projection, selection: selection, progress: progress(at: timeline.date), device: scrubbed == nil ? route?.location?.position(at: timeline.date) : nil, night: route?.showsNight == true ? scrubbed ?? timeline.date : nil, detail: detail, size: size)
                 Canvas { context, _ in
                     renderer.draw(in: &context)
                 }
@@ -806,16 +808,21 @@ private struct GlobeScreen: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if currentPosition != nil {
-                Text(LocalizedStringKey(devicePosition == nil ? "route.position_estimated" : "route.position_gps"))
-                    .font(.caption)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Palette.inkSecondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .padding(.horizontal, 16)
+            VStack(spacing: 10) {
+                if scrubbed == nil, currentPosition != nil {
+                    Text(LocalizedStringKey(devicePosition == nil ? "route.position_estimated" : "route.position_gps"))
+                        .font(.caption)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(Palette.inkSecondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                if let daylight = route?.daylight {
+                    DaylightScrubber(daylight: daylight, date: $scrubbed)
+                }
             }
+            .padding(.horizontal, 16)
         }
         .task { await route?.location?.track() }
         .task {
@@ -830,6 +837,11 @@ private struct GlobeScreen: View {
             }
         }
         .onDisappear { spin?.cancel() }
+    }
+
+    private func progress(at date: Date) -> Double? {
+        guard let scrubbed, let flight = route?.daylight?.flight else { return route?.progress(date) }
+        return scrubbed.timeIntervalSince(flight.lowerBound) / flight.upperBound.timeIntervalSince(flight.lowerBound)
     }
 
     private var devicePosition: GeoPoint? { route?.location?.position(at: .now)?.point }

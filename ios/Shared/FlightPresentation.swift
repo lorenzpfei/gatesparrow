@@ -117,6 +117,14 @@ nonisolated struct FlightPresentation {
         return off...on
     }
 
+    var expectedFlight: ClosedRange<Date>? {
+        if let flightInterval { return flightInterval }
+        guard !isCancelled, let takeoff = departure.display?.addingTimeInterval(15 * 60),
+              let landing = Self.date(state.estimatedOn) ?? arrival.display?.addingTimeInterval(-10 * 60), landing > takeoff
+        else { return nil }
+        return takeoff...landing
+    }
+
     func isTravelTime(at now: Date) -> Bool {
         guard !isCancelled, let out = departure.display, let gateArrival = arrival.display else { return false }
         return now >= out.addingTimeInterval(-3 * 3600) && now <= gateArrival.addingTimeInterval(6 * 3600)
@@ -202,6 +210,10 @@ nonisolated func airlineDesignator(of ident: String) -> String {
         return String(characters[0...2])
     }
     return String(characters.prefix(2))
+}
+
+nonisolated func shortDuration(from start: Date, to end: Date) -> String {
+    Date.ComponentsFormatStyle(style: .narrow, locale: Locale(identifier: "en"), fields: [.hour, .minute]).format(start..<max(start, end))
 }
 
 nonisolated func dayOffset(from start: Date, in startZone: TimeZone, to end: Date, in endZone: TimeZone) -> Int {

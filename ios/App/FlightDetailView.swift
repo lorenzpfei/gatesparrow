@@ -36,7 +36,7 @@ struct FlightDetailView: View {
                     if let flight {
                         if let p = flight.presentation {
                             headline(flight, p)
-                            JourneyCard(flight: flight, p: p)
+                            JourneyCard(flight: flight, p: p, daylight: daylight(for: flight))
                         } else {
                             Text("detail.pending \(flight.date)").foregroundStyle(Palette.inkSecondary)
                         }
@@ -82,7 +82,7 @@ struct FlightDetailView: View {
                 }
             }
         }
-        .globeFullScreen(isPresented: $showsRoute, view: routeView, route: RouteGlobe(radius: routeRadius, location: flight.flatMap(location), showsNight: flight?.archived == false) { date in
+        .globeFullScreen(isPresented: $showsRoute, view: routeView, route: RouteGlobe(radius: routeRadius, location: flight.flatMap(location), showsNight: flight?.archived == false, daylight: flight.flatMap(daylight)) { date in
             flight.flatMap { progress(of: $0, at: date) }
         }) {
             GlobeData(flights: flight.map { [$0] } ?? [], stays: [], visited: [])
@@ -97,6 +97,10 @@ struct FlightDetailView: View {
             routeRadius = radius
             showsRoute = true
         })
+    }
+
+    private func daylight(for flight: Flight) -> Daylight? {
+        flight.archived ? nil : Daylight(flight: flight)
     }
 
     private func progress(of flight: Flight, at date: Date) -> Double? {
@@ -310,6 +314,7 @@ private struct DetailRow<Value: View>: View {
 private struct JourneyCard: View {
     let flight: Flight
     let p: FlightPresentation
+    let daylight: Daylight?
     @ScaledMetric(relativeTo: .body) private var timeWidth: CGFloat = 58
 
     var body: some View {
@@ -319,7 +324,16 @@ private struct JourneyCard: View {
                 Color.clear.frame(width: timeWidth, height: 1)
                 Rectangle().fill(Color(.separator)).frame(width: 1.5).frame(width: 9)
                 if let duration {
-                    Text("detail.flight_time \(duration)").font(.footnote).foregroundStyle(Palette.inkSecondary).padding(.vertical, 12)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("detail.flight_time \(duration)")
+                        if let daylight, let summary = daylight.summary(at: .now) {
+                            Label { Text(summary) } icon: { Image(systemName: daylight.isLight(at: .now) ? "sun.max.fill" : "moon.fill") }
+                                .labelStyle(.titleAndIcon)
+                        }
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(Palette.inkSecondary)
+                    .padding(.vertical, 12)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
