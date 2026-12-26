@@ -260,13 +260,22 @@ export class Tracker {
     const s = observation.snapshot;
     const landing = isoToMs(s.estimatedOn) ?? isoToMs(s.scheduledOn);
     const arrival = s.actualOn !== null || (s.actualOff !== null && landing !== null && now >= landing - ARRIVAL_START_BEFORE_LANDING_MS);
-    if (!arrival) {
-      const out = expectedOutMs(s);
-      if (out === null || now < out - this.config.liveActivityStartHoursBefore * 60 * MINUTE) return;
-    }
+    if (!arrival && !this.inDepartureWindow(s, now)) return;
     for (const userId of await flightWatchers(this.sql, flight)) {
       await this.maybeStartLiveActivityFor(userId, flight, observation, now, arrival ? "arrival" : "departure");
     }
+  }
+
+  private inDepartureWindow(snapshot: FlightSnapshot, now: number): boolean {
+    const out = expectedOutMs(snapshot);
+    return out !== null && now >= out - this.config.liveActivityStartHoursBefore * 60 * MINUTE;
+  }
+
+  async claimDepartureStart(flightId: number, userId: number, now: number): Promise<void> {
+    const snapshot = await this.latestSnapshot(flightId, "flight");
+    if (!snapshot || !this.inDepartureWindow(snapshot, now)) return;
+    await this.sql`insert into live_activity_starts (flight_id, user_id, phase, retried) values (${flightId}, ${userId}, 'departure', true)
+      on conflict (flight_id, user_id, phase) do update set retried = true`;
   }
 
   private async maybeStartLiveActivityFor(userId: number, flight: FlightRow, observation: Observation, now: number, phase: "departure" | "arrival"): Promise<void> {

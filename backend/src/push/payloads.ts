@@ -16,6 +16,7 @@ export function startPayload(timestamp: number, attributes: ActivityAttributes, 
     aps: {
       timestamp,
       event: "start",
+      "input-push-token": 1,
       "content-state": state,
       "attributes-type": "FlightActivityAttributes",
       attributes,

@@ -416,7 +416,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       const { activityId, pushToken } = request.body;
       await sql`insert into live_activities (flight_id, user_id, activity_id, push_token) values (${flight.id}, ${viewerId(request)}, ${activityId}, ${pushToken})
         on conflict (activity_id) do update set push_token = excluded.push_token, ended_at = null`;
-      await sql`insert into live_activity_starts (flight_id, user_id, phase) values (${flight.id}, ${viewerId(request)}, 'departure') on conflict do nothing`;
+      await tracker.claimDepartureStart(flight.id, viewerId(request), Date.now());
       return { ok: true };
     },
   );
@@ -430,6 +430,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       const activityId = request.body?.activityId ?? null;
       await sql`update live_activities set ended_at = now()
         where flight_id = ${flight.id} and user_id = ${viewerId(request)} and ended_at is null and (${activityId}::text is null or activity_id = ${activityId})`;
+      await tracker.claimDepartureStart(flight.id, viewerId(request), Date.now());
       return { ok: true };
     },
   );
