@@ -36,7 +36,7 @@ struct FlightDetailView: View {
                     if let flight {
                         if let p = flight.presentation {
                             headline(flight, p)
-                            JourneyCard(flight: flight, p: p, daylight: daylight(for: flight))
+                            JourneyCard(flight: flight, p: p, daylight: daylight(for: flight)) { isEditingSeats = true }
                         } else {
                             Text("detail.pending \(flight.date)").foregroundStyle(Palette.inkSecondary)
                         }
@@ -315,11 +315,17 @@ private struct JourneyCard: View {
     let flight: Flight
     let p: FlightPresentation
     let daylight: Daylight?
+    let editGate: () -> Void
     @ScaledMetric(relativeTo: .body) private var timeWidth: CGFloat = 58
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            stop(times: p.departure, isReached: p.hasLeftGate, city: flight.snapshot?.origin?.city ?? p.attributes.originIata, details: departureDetails, sign: departureSign)
+            Button(action: editGate) {
+                stop(times: p.departure, isReached: p.hasLeftGate, city: flight.snapshot?.origin?.city ?? p.attributes.originIata, details: departureDetails, sign: departureSign)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .allowsHitTesting(!p.hasLeftGate && !p.isCancelled)
             HStack(spacing: 12) {
                 Color.clear.frame(width: timeWidth, height: 1)
                 Rectangle().fill(Color(.separator)).frame(width: 1.5).frame(width: 9)
@@ -514,7 +520,9 @@ private struct HistoryView: View {
             Text("detail.source.schedule")
         } else if let source = flight.source, let updated = source.updatedAt {
             let time = updated.formatted(date: .omitted, time: .shortened)
-            if source.provider == "airport" {
+            if source.provider == "manual" {
+                Text("detail.source.manual")
+            } else if source.provider == "airport" {
                 Text("detail.source.airport \(flight.snapshot?.origin?.city ?? p.attributes.originIata) \(time)")
             } else {
                 Text("detail.source.flightaware \(time)")

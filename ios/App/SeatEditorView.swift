@@ -9,6 +9,9 @@ struct SeatEditorView: View {
     @State private var seatsText: String
     @State private var group: String
     @State private var checkedBags: Bool?
+    @State private var gate: String
+    private let initialGate: String
+    private let canEditGate: Bool
     @State private var isSaving = false
     @State private var errorMessage: String?
 
@@ -20,6 +23,9 @@ struct SeatEditorView: View {
         _seatsText = State(initialValue: (flight.seats ?? []).joined(separator: " "))
         _group = State(initialValue: flight.boardingGroup ?? "")
         _checkedBags = State(initialValue: flight.checkedBags)
+        initialGate = flight.contentState?.gateOrigin ?? ""
+        _gate = State(initialValue: initialGate)
+        canEditGate = flight.contentState != nil && flight.source?.provider != "schedule" && flight.presentation?.hasLeftGate == false
     }
 
     private var seats: [String]? {
@@ -27,6 +33,10 @@ struct SeatEditorView: View {
         let valid = tokens.allSatisfy { $0.wholeMatch(of: #/[0-9]{1,3}[A-Z]/#) != nil }
         return valid && tokens.count <= 9 ? tokens : nil
     }
+
+    private var trimmedGate: String { gate.trimmingCharacters(in: .whitespaces).uppercased() }
+
+    private var isGateValid: Bool { trimmedGate == initialGate || trimmedGate.isEmpty || trimmedGate.wholeMatch(of: #/[0-9A-Z]{1,6}/#) != nil }
 
     var body: some View {
         Form {
@@ -52,6 +62,19 @@ struct SeatEditorView: View {
             } footer: {
                 Text(LocalizedStringKey(seats == nil ? "seats.invalid" : "seats.footer"))
                     .foregroundStyle(seats == nil ? Palette.critical : Palette.inkSecondary)
+            }
+            if canEditGate, !isAddingFlight {
+                Section {
+                    TextField("gate.placeholder", text: $gate)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .font(.title3.weight(.semibold))
+                } header: {
+                    Text("label.gate")
+                } footer: {
+                    Text(LocalizedStringKey(isGateValid ? "gate.manual_footer" : "gate.invalid"))
+                        .foregroundStyle(isGateValid ? Palette.inkSecondary : Palette.critical)
+                }
             }
             Section("seats.group") {
                 TextField("seats.group_placeholder", text: $group)
@@ -87,7 +110,7 @@ struct SeatEditorView: View {
                     ProgressView()
                 } else {
                     Button(LocalizedStringKey(isAddingFlight ? "action.done" : "action.save")) { Task { await save() } }
-                        .disabled(seats == nil)
+                        .disabled(seats == nil || !isGateValid)
                 }
             }
         }
@@ -99,12 +122,15 @@ struct SeatEditorView: View {
         defer { isSaving = false }
         do {
             let trimmed = group.trimmingCharacters(in: .whitespaces)
-            let updated = try await client.updateTravelDetails(
+            var updated = try await client.updateTravelDetails(
                 flightId: flight.id,
                 seats: seats,
                 boardingGroup: trimmed.isEmpty ? nil : trimmed,
                 checkedBags: checkedBags
             )
+            if trimmedGate != initialGate {
+                updated = try await client.setGate(flightId: flight.id, gate: trimmedGate.isEmpty ? nil : trimmedGate)
+            }
             onSaved(updated)
         } catch {
             errorMessage = error.localizedDescription

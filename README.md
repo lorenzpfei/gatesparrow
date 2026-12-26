@@ -103,6 +103,7 @@ All routes except `/health` and `/internal/tick` need `Authorization: Bearer $AP
 | `GET /flights`, `GET /flights/:id` | Flight with snapshot, Live Activity `attributes`, `contentState` and great-circle `distanceKm`; detail includes events. Flights beyond the lookahead carry the schedule data with `source.provider = "schedule"` |
 | `GET /flights/past` | All finished flights, newest first, for the history tab and its statistics |
 | `PATCH /flights/:id {seats, boardingGroup?, checkedBags?}` | Stores seats (like `12A`), boarding group and whether bags were checked per account, for the calling account only; seats and group appear in the Live Activity header |
+| `PUT /flights/:id/gate {gate}` | Stores a departure gate entered by hand for everyone following the flight (`null` removes it); shown until an official source reports a gate different from the one known when it was entered |
 | `DELETE /flights/:id` | Ends a running Live Activity and deletes the flight |
 | `POST /stays/preview {url}` | Name, image, city, coordinates and, where the link carries them, check-in and check-out for an Airbnb or Booking.com link |
 | `GET /stays`, `POST /stays`, `PATCH /stays/:id`, `DELETE /stays/:id` | Stays (hotels, apartments) shown between flights; `POST` and `PATCH` take `imageUrl` or `imageBase64` |

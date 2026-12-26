@@ -2559,6 +2559,23 @@
         }
       }
     },
+    "detail.source.manual": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gate entered by hand"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gate von Hand eingetragen"
+          }
+        }
+      }
+    },
     "detail.source.schedule": {
       "extractionState": "manual",
       "localizations": {
@@ -2963,6 +2980,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zu lang, dauert %@"
+          }
+        }
+      }
+    },
+    "gate.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A gate uses letters and digits, up to six characters."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Gate besteht aus Buchstaben und Ziffern, höchstens sechs Zeichen."
+          }
+        }
+      }
+    },
+    "gate.manual_footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take it from the airport screen. Everyone in the trip sees it, and it is replaced when the airport reports a different gate."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nimm es von der Anzeigetafel am Flughafen. Alle in der Reise sehen es, und es wird ersetzt, sobald der Flughafen ein anderes Gate meldet."
+          }
+        }
+      }
+    },
+    "gate.placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. A12"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "z. B. A12"
           }
         }
       }
