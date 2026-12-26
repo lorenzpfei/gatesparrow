@@ -1,6 +1,7 @@
 import { displayIdent, expectedOutMs, isoToMs, type FlightSnapshot } from "../domain/snapshot.ts";
 import { aicm } from "./aicm.ts";
 import { asur } from "./asur.ts";
+import { doha, haneda, hongKong, taipei, vienna } from "./boards.ts";
 import { frankfurt } from "./frankfurt.ts";
 import { gap } from "./gap.ts";
 import type { AirportSource, ArrivalData, DepartureData } from "./shared.ts";
@@ -15,12 +16,19 @@ const ARRIVAL_WINDOW_BEFORE_MS = 60 * MINUTE;
 const ARRIVAL_WINDOW_AFTER_IN_MS = 60 * MINUTE;
 const ARRIVAL_WINDOW_WITHOUT_IN_MS = 3 * 60 * MINUTE;
 
+const GAP_AIRPORTS = ["AGU", "BJX", "GDL", "HMO", "KIN", "LAP", "LMM", "MLM", "MXL", "PVR", "SJD", "TIJ", "ZLO"];
+const ASUR_AIRPORTS = { CUN: "Cancun", CZM: "Cozumel", HUX: "Huatulco", MID: "Merida", MTT: "Minatitlan", OAX: "Oaxaca", TAP: "Tapachula", VER: "Veracruz", VSA: "Villahermosa" };
+
 const sources: Record<string, AirportSource> = {
   FRA: frankfurt,
   MEX: aicm,
-  GDL: gap("GDL"),
-  SJD: gap("SJD"),
-  CUN: asur("Cancun"),
+  HKG: hongKong,
+  HND: haneda,
+  DOH: doha,
+  TPE: taipei,
+  VIE: vienna,
+  ...Object.fromEntries(GAP_AIRPORTS.map((iata) => [iata, gap(iata)])),
+  ...Object.fromEntries(Object.entries(ASUR_AIRPORTS).map(([iata, name]) => [iata, asur(name)])),
 };
 
 const departureSource = (s: FlightSnapshot) => sources[s.origin?.iata ?? ""]?.departure;
