@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { hasLiveAirportData, lookupSchedule, resolveRoute, searchWindow, type FlightRow, type Tracker } from "./tracker.ts";
+import { hasLiveAirportData, lookupSchedule, resolveRoute, searchWindow, withManualGate, type FlightRow, type Tracker } from "./tracker.ts";
 import { BudgetExhaustedError } from "./aeroapi.ts";
 import { buildAttributes, buildContentState, NO_TRAVEL_DETAILS, type TravelDetails } from "./domain/contentState.ts";
 import { flightDistanceKm } from "./domain/airportData.ts";
@@ -163,6 +163,8 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
     const tracked = await tracker.observe(flight, now);
     const observation = tracked ?? (flight.schedule ? plannedObservation(normalize(flight.schedule), flight.state) : null);
     const traveler = (await tracker.travelers(flight.id)).get(viewer) ?? NO_TRAVEL_DETAILS;
+    const isManualGate = tracked !== null && flight.manual_gate !== null && tracked.snapshot.gateOrigin !== (await tracker.officialGate(flight, now));
+    const updatedAt = async () => (await sql<{ at: Date | null }[]>`select max(fetched_at) as at from flight_snapshots where flight_id = ${flight.id} and kind = 'flight'`)[0]?.at ?? null;
     return {
       id: flight.id,
       ownerId: flight.user_id,
@@ -183,9 +185,11 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       distanceKm: observation ? flightDistanceKm(observation.snapshot) : null,
       source: !tracked
         ? (flight.schedule ? { provider: "schedule", updatedAt: null } : null)
+        : isManualGate
+        ? { provider: "manual", updatedAt: await updatedAt() }
         : hasLiveAirportData(flight, now) || (flight.airport_gate && !observation?.snapshot.actualOut && observation?.snapshot.gateOrigin === flight.airport_gate)
         ? { provider: "airport", updatedAt: flight.gate_status_at }
-        : { provider: "flightaware", updatedAt: (await sql<{ at: Date | null }[]>`select max(fetched_at) as at from flight_snapshots where flight_id = ${flight.id} and kind = 'flight'`)[0]?.at ?? null },
+        : { provider: "flightaware", updatedAt: await updatedAt() },
     };
   };
 
@@ -290,7 +294,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       order by f.flight_date desc, f.id desc`;
     return rows.flatMap((row) => {
       if (!flightVisible(row.user_id, row.id, row.flight_date.toISOString().slice(0, 10))) return [];
-      const snapshot = row.normalized ?? (row.schedule ? normalize(row.schedule) : null);
+      const snapshot = (row.normalized && withManualGate(row.normalized, row)) ?? (row.schedule ? normalize(row.schedule) : null);
       if (!snapshot) return [];
       const observation = plannedObservation(snapshot, row.state);
       return [{
@@ -352,6 +356,22 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       const observation = await tracker.observe(flight, now);
       if (observation) await tracker.syncLiveActivity(flight, observation, () => null, false, now);
       return present(flight, viewerId(request));
+    },
+  );
+
+  app.put<{ Params: { id: number }; Body: { gate: string | null } }>(
+    "/flights/:id/gate",
+    {
+      schema: {
+        params: idParam,
+        body: { type: "object", required: ["gate"], properties: { gate: { type: ["string", "null"], pattern: "^[A-Za-z0-9]{1,6}$" } } },
+      },
+    },
+    async (request, reply) => {
+      const flight = await findFlight(request.params.id, userId(request));
+      if (!flight) return reply.code(404).send({ error: "not_found" });
+      const updated = await tracker.setManualGate(flight, request.body.gate?.toUpperCase() ?? null, Date.now());
+      return present(updated, viewerId(request));
     },
   );
 

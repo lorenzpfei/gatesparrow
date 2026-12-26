@@ -356,4 +356,11 @@ alter table flights drop column live_activity_arrival_start_retried;
 alter table flights add column poll_failures integer not null default 0;
 `,
   },
+  {
+    name: "023_manual_gate",
+    sql: `
+alter table flights add column manual_gate text;
+alter table flights add column manual_gate_over text;
+`,
+  },
 ];

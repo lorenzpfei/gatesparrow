@@ -160,6 +160,7 @@ async function memberMayCall(sql: Sql, route: string, request: FastifyRequest, {
       return body?.tripId === scope.tripId && typeof body?.date === "string" && scope.start <= body.date && body.date <= scope.end;
     case "GET /flights/:id":
     case "PATCH /flights/:id":
+    case "PUT /flights/:id/gate":
     case "DELETE /flights/:id":
     case "POST /flights/:id/live-activity":
     case "POST /flights/:id/live-activity/end":

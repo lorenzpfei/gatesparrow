@@ -34,6 +34,8 @@ export type FlightRow = {
   gate_status: GateStatus | null;
   gate_status_at: Date | null;
   airport_gate: string | null;
+  manual_gate: string | null;
+  manual_gate_over: string | null;
   airport_terminal: string | null;
   arrival_airport_flight_id: string | null;
   arrival_belt: string | null;
@@ -79,6 +81,11 @@ const inAirportWindow = (s: FlightSnapshot, now: number): boolean => inDeparture
 const needsAirportRefresh = (s: FlightSnapshot, flight: FlightRow, now: number): boolean =>
   ((inDepartureWindow(s, now) || inEarlyDepartureWindow(s, now)) && !hasLiveAirportData(flight, now)) || (inArrivalWindow(s, now) && !hasLiveArrivalData(flight, now));
 
+export function withManualGate(s: FlightSnapshot, flight: Pick<FlightRow, "manual_gate" | "manual_gate_over">): FlightSnapshot {
+  const hasNewerOfficialGate = s.gateOrigin !== null && s.gateOrigin !== flight.manual_gate_over;
+  return flight.manual_gate === null || hasNewerOfficialGate ? s : { ...s, gateOrigin: flight.manual_gate };
+}
+
 function withAirportData(s: FlightSnapshot, flight: FlightRow, now: number): FlightSnapshot {
   let result = { ...s, terminalOrigin: s.terminalOrigin ?? flight.airport_terminal };
   if (flight.airport_gate && !s.actualOut && (hasLiveAirportData(flight, now) || !s.gateOrigin)) result = { ...result, gateOrigin: flight.airport_gate };
@@ -118,7 +125,7 @@ export class Tracker {
   async observe(flight: FlightRow, now: number): Promise<Observation | null> {
     const stored = await this.latestSnapshot(flight.id, "flight");
     if (!stored) return null;
-    const snapshot = withAirportData(stored, flight, now);
+    const snapshot = withManualGate(withAirportData(stored, flight, now), flight);
     const inbound = await this.latestSnapshot(flight.id, "inbound");
     const gateStatus = liveGateStatus(flight, now);
     return {
@@ -128,6 +135,19 @@ export class Tracker {
       delayMinutes: delayMinutes(snapshot),
       predictedDelayMinutes: predictedDelayMinutes(snapshot, inbound, this.config.minTurnaroundMinutes),
     };
+  }
+
+  async officialGate(flight: FlightRow, now: number): Promise<string | null> {
+    const stored = await this.latestSnapshot(flight.id, "flight");
+    return stored && withAirportData(stored, flight, now).gateOrigin;
+  }
+
+  async setManualGate(flight: FlightRow, gate: string | null, now: number): Promise<FlightRow> {
+    const [updated] = await this.sql<FlightRow[]>`
+      update flights set manual_gate = ${gate}, manual_gate_over = ${gate && (await this.officialGate(flight, now))} where id = ${flight.id} returning *`;
+    const observation = await this.observe(updated!, now);
+    if (observation) await this.syncLiveActivity(updated!, observation, () => null, false, now);
+    return updated!;
   }
 
   async travelers(flightId: number): Promise<Map<number, TravelDetails>> {
@@ -146,8 +166,10 @@ export class Tracker {
     const fetched = normalize(raw);
     if (needsAirportRefresh(fetched, flight, now)) flight = await this.refreshAirportData(flight, fetched, now);
     if (!fetched.terminalOrigin && !flight.airport_terminal && !fetched.actualOut && !fetched.cancelled) flight = await this.fetchAirportTerminal(flight, fetched);
-    const snapshot = withAirportData(fetched, flight, now);
-    const previousSnapshot = await this.latestSnapshot(flight.id, "flight");
+    const official = withAirportData(fetched, flight, now);
+    const snapshot = withManualGate(official, flight);
+    const storedSnapshot = await this.latestSnapshot(flight.id, "flight");
+    const previousSnapshot = storedSnapshot && withManualGate(storedSnapshot, flight);
     const inbound = inboundRaw ? normalize(inboundRaw) : await this.latestSnapshot(flight.id, "inbound");
 
     const gateStatus = liveGateStatus(flight, now);
@@ -176,7 +198,7 @@ export class Tracker {
 
     const eventIds = await this.sql.begin(async (tx) => {
       await tx`insert into flight_snapshots (flight_id, kind, payload, normalized)
-        values (${flight.id}, 'flight', ${tx.json(raw as never)}, ${tx.json(snapshot as never)})`;
+        values (${flight.id}, 'flight', ${tx.json(raw as never)}, ${tx.json(official as never)})`;
       if (inboundRaw && inbound) {
         await tx`insert into flight_snapshots (flight_id, kind, payload, normalized)
           values (${flight.id}, 'inbound', ${tx.json(inboundRaw as never)}, ${tx.json(inbound as never)})`;
@@ -407,15 +429,17 @@ export class Tracker {
   private async applyAirportData(before: FlightRow, flight: FlightRow, snapshotId: number, now: number): Promise<void> {
     const previous = await this.observe(before, now);
     const next = await this.observe(flight, now);
-    if (!previous || !next) return;
+    const stored = await this.latestSnapshot(flight.id, "flight");
+    if (!previous || !next || !stored) return;
+    const official = withAirportData(stored, flight, now);
     previous.state = before.state;
     const events = diff(previous, next);
     const alerts = (checkedBags: boolean | null) => alertFor(events, next, flight.alerted_delay_minutes, displayIdent(flight.ident, next.snapshot), checkedBags);
     const { alertedEvents, alertedDelayMinutes } = alerts(null);
     const eventIds = await this.sql.begin(async (tx) => {
       const ids = await insertEvents(tx, flight.id, events, alertedEvents);
-      if (JSON.stringify(next.snapshot) !== JSON.stringify(previous.snapshot)) {
-        await tx`update flight_snapshots set normalized = ${tx.json(next.snapshot as never)} where id = ${snapshotId}`;
+      if (JSON.stringify(official) !== JSON.stringify(stored)) {
+        await tx`update flight_snapshots set normalized = ${tx.json(official as never)} where id = ${snapshotId}`;
       }
       await tx`update flights set state = ${next.state}, alerted_delay_minutes = ${alertedDelayMinutes},
         next_poll_at = ${new Date(now + GATE_STATUS_INTERVAL_MS)} where id = ${flight.id}`;
