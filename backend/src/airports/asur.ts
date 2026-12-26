@@ -7,6 +7,7 @@ const MAX_MINUTES_APART = 180;
 
 const gateStatuses: Record<string, GateStatus> = {
   "Ir a puerta": "gate_open",
+  Cerrando: "boarding",
   Despegado: "departed",
 };
 

@@ -14,11 +14,11 @@ export type AirportSource = {
 const TIMEOUT_MS = 8_000;
 export const USER_AGENT = "GateSparrow/1.0 (+https://github.com/lorenzpfei)";
 
-export async function fetchText(url: string, init: RequestInit = {}): Promise<string> {
+export async function fetchText(url: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS): Promise<string> {
   const response = await fetch(url, {
     ...init,
     headers: { "user-agent": USER_AGENT, ...init.headers },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new Error(`${new URL(url).hostname} responded ${response.status}`);
   return response.text();
