@@ -5,7 +5,7 @@ import WidgetKit
 struct FlightLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: FlightActivityAttributes.self) { context in
-            ActivityContentView(flight: presentation(context), isStale: context.isStale)
+            ActivityContentView(flight: presentation(context))
                 .environment(\.colorScheme, .dark)
                 .activityBackgroundTint(Palette.night)
                 .activitySystemActionForegroundColor(.white)
@@ -31,7 +31,7 @@ struct FlightLiveActivity: Widget {
                         if flight.flightInterval != nil, !flight.hasLanded {
                             RouteLine(flight: flight)
                         }
-                        FlightFooter(flight: flight, isStale: context.isStale, signSize: .large)
+                        FlightFooter(flight: flight, signSize: .large)
                     }
                     .padding(.horizontal, 4)
                 }
@@ -56,14 +56,13 @@ struct FlightLiveActivity: Widget {
 private struct ActivityContentView: View {
     @Environment(\.activityFamily) private var family
     let flight: FlightPresentation
-    let isStale: Bool
 
     var body: some View {
         switch family {
         case .small:
-            WatchView(flight: flight, isStale: isStale)
+            WatchView(flight: flight)
         default:
-            FlightCard(flight: flight, isStale: isStale)
+            FlightCard(flight: flight)
                 .padding(16)
                 .dynamicTypeSize(...DynamicTypeSize.large)
         }
@@ -72,7 +71,6 @@ private struct ActivityContentView: View {
 
 private struct WatchView: View {
     let flight: FlightPresentation
-    let isStale: Bool
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
 
     private var isInFlight: Bool { flight.flightInterval != nil && !flight.hasLanded }
@@ -84,7 +82,7 @@ private struct WatchView: View {
                 Spacer(minLength: 0)
                 trailing.layoutPriority(flight.countdown == nil ? 1 : 0)
             }
-            if isInFlight, !isStale, !flight.isAssumed {
+            if isInFlight {
                 RouteLine(flight: flight).padding(.vertical, 5)
             } else if !flight.isCancelled {
                 ViewThatFits(in: .horizontal) {
@@ -107,7 +105,7 @@ private struct WatchView: View {
         .dynamicTypeSize(.large)
     }
 
-    private var note: some View { FlightNote(flight: flight, isStale: isStale) }
+    private var note: some View { FlightNote(flight: flight) }
 
     private func caption(_ text: Text) -> some View {
         text.font(.system(size: 12)).foregroundStyle(Palette.inkSecondary)

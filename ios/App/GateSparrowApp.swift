@@ -47,6 +47,7 @@ struct GateSparrowApp: App {
             appDelegate.store.takeSharedStayLink()
             Task {
                 await appDelegate.store.refresh()
+                appDelegate.store.startDueLiveActivities()
                 await appDelegate.store.updateLiveActivities()
             }
         }

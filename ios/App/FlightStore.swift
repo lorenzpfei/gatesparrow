@@ -269,6 +269,25 @@ final class FlightStore {
         observe(activity)
     }
 
+    func startDueLiveActivities() {
+        for flight in flights where !hasLocalLiveActivity(for: flight) && !startedActivityFlightIds.contains(flight.id) {
+            guard flight.presentation?.isLiveActivityDue(at: .now) == true else { continue }
+            try? startLiveActivity(for: flight)
+        }
+    }
+
+    private var startedActivityFlightIds: [Int] {
+        get { UserDefaults.standard.array(forKey: "startedActivityFlightIds") as? [Int] ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: "startedActivityFlightIds") }
+    }
+
+    private func markStarted(_ activity: Activity<FlightActivityAttributes>) {
+        let flightId = activity.attributes.flightId
+        let presentation = FlightPresentation(attributes: activity.attributes, state: activity.content.state)
+        guard presentation.isLiveActivityDue(at: .now), !startedActivityFlightIds.contains(flightId) else { return }
+        startedActivityFlightIds.append(flightId)
+    }
+
     func updateLiveActivities() async {
         for activity in Activity<FlightActivityAttributes>.activities where activity.activityState == .active || activity.activityState == .stale {
             let flight = flights.first { $0.id == activity.attributes.flightId }
@@ -324,6 +343,7 @@ final class FlightStore {
 
     private func observe(_ activity: Activity<FlightActivityAttributes>) {
         guard observedActivities.insert(activity.id).inserted else { return }
+        markStarted(activity)
         let flightId = activity.attributes.flightId
         Task {
             for await data in activity.pushTokenUpdates {
@@ -334,6 +354,7 @@ final class FlightStore {
         Task {
             for await state in activity.activityStateUpdates where state == .dismissed || state == .ended {
                 activityTokens[activity.id] = nil
+                markStarted(activity)
                 try? await client?.endLiveActivity(flightId: flightId, activityId: activity.id)
                 break
             }

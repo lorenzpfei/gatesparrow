@@ -655,23 +655,6 @@
         }
       }
     },
-    "activity.stale": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Data may be out of date"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Daten eventuell veraltet"
-          }
-        }
-      }
-    },
     "activity.start": {
       "extractionState": "manual",
       "localizations": {

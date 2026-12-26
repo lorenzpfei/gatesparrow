@@ -130,6 +130,11 @@ nonisolated struct FlightPresentation {
         return now >= out.addingTimeInterval(-3 * 3600) && now <= gateArrival.addingTimeInterval(6 * 3600)
     }
 
+    func isLiveActivityDue(at now: Date) -> Bool {
+        guard !isCancelled, !hasLanded, let out = departure.display, let gateArrival = arrival.display else { return false }
+        return now >= out.addingTimeInterval(-4 * 3600) && now <= gateArrival
+    }
+
     // Offline on board no update ever reports the takeoff. While data still arrives, the flight stays on the ground.
     func assumingTakeoff(at now: Date, dataFrom: Date? = nil) -> FlightPresentation {
         guard state.actualOff == nil, !isCancelled, !hasLanded, state.status != "diverted",
@@ -137,13 +142,15 @@ nonisolated struct FlightPresentation {
         else { return self }
         let leftGate = max(out, dataFrom ?? out)
         let takeoff = leftGate.addingTimeInterval(15 * 60)
-        let lateLanding = landing.addingTimeInterval(leftGate.timeIntervalSince(out))
+        let lateness = leftGate.timeIntervalSince(out)
+        let lateLanding = landing.addingTimeInterval(lateness)
         guard now >= takeoff, lateLanding > takeoff, now < lateLanding.addingTimeInterval(3 * 3600) else { return self }
         var assumed = self
         assumed.state.status = "airborne"
         assumed.state.boardingEstimated = false
         assumed.state.actualOff = Int(takeoff.timeIntervalSince1970)
         assumed.state.estimatedOn = Int(lateLanding.timeIntervalSince1970)
+        assumed.state.estimatedIn = arrival.display.map { Int($0.addingTimeInterval(lateness).timeIntervalSince1970) }
         assumed.isAssumed = true
         return assumed
     }
@@ -162,7 +169,7 @@ nonisolated struct FlightPresentation {
         if isCancelled || hasLanded { return nil }
         let tone: Tone = isDelayed ? .warning : .positive
         if hasLeftGate {
-            guard let target = Self.date(state.estimatedOn ?? state.estimatedIn ?? state.scheduledIn) else { return nil }
+            guard let target = arrival.display else { return nil }
             return Countdown(target: target, label: "countdown.landing", symbol: "airplane.arrival", tone: tone)
         }
         guard let target = Self.date(state.estimatedOut ?? state.scheduledOut) else { return nil }

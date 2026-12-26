@@ -113,21 +113,28 @@ struct CountdownText: View {
 
     private var fontSize: CGFloat { baseSize * scale }
 
-    private static func format(until target: Date) -> Date.ComponentsFormatStyle {
-        let fields: Set<Date.ComponentsFormatStyle.Field> = target.timeIntervalSinceNow >= 48 * 3600 ? [.day] : [.hour, .minute]
-        return Date.ComponentsFormatStyle(style: .narrow, locale: Locale(identifier: "en"), fields: fields)
+    private var isDaysAway: Bool { target.timeIntervalSinceNow >= 48 * 3600 }
+
+    private var days: String {
+        Date.ComponentsFormatStyle(style: .narrow, locale: Locale(identifier: "en"), fields: [.day]).format(Date.now..<max(target, .now))
     }
 
     private var width: CGFloat {
-        let now = Date.now
-        let current = Self.format(until: target).format(now..<max(now, target))
+        let remaining = target.timeIntervalSinceNow
+        let widest = isDaysAway ? days : remaining < 600 ? "0m" : remaining < 10 * 3600 ? "00m" : "00:00"
         let base = UIFont.systemFont(ofSize: fontSize, weight: .bold)
         let font = base.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: fontSize) } ?? base
-        return ceil((current as NSString).size(withAttributes: [.font: font]).width * 1.08) + 2
+        return ceil((widest as NSString).size(withAttributes: [.font: font]).width * 1.08) + 2
+    }
+
+    // Live Activities keep only system timer formats running; a components format freezes until the next push.
+    private var text: Text {
+        isDaysAway ? Text(verbatim: days) : Text(.currentDate, format: .timer(countingDownIn: Date.now..<max(target, .now), maxFieldCount: 2, maxPrecision: .seconds(60)))
     }
 
     var body: some View {
-        Text(TimeDataSource<Range<Date>>.dateRange(endingAt: target), format: Self.format(until: target))
+        text
+            .textVariant(.sizeDependent)
             .environment(\.locale, Locale(identifier: "en"))
             .font(.system(size: fontSize, weight: .bold, design: .rounded))
             .monospacedDigit()
@@ -172,10 +179,8 @@ struct CountdownLabel: View {
 
 struct FlightNote: View {
     let flight: FlightPresentation
-    var isStale = false
 
     private var text: Text? {
-        if isStale || flight.isAssumed, !flight.hasLanded, !flight.isCancelled { return Text("activity.stale") }
         if let note = flight.note { return Text(note) }
         guard flight.hasLanded else { return nil }
         let place = [
@@ -310,7 +315,6 @@ struct ForecastNote: View {
 
 struct FlightFooter: View {
     let flight: FlightPresentation
-    var isStale = false
     var signSize: SignView.Size = .regular
 
     var body: some View {
@@ -323,7 +327,7 @@ struct FlightFooter: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(flight.isCancelled ? Palette.critical : Palette.accent)
                 }
-                FlightNote(flight: flight, isStale: isStale)
+                FlightNote(flight: flight)
                     .font(.footnote)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -404,7 +408,6 @@ struct SeatSummary: View {
 
 struct FlightCard: View {
     let flight: FlightPresentation
-    var isStale = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -421,8 +424,8 @@ struct FlightCard: View {
                 RouteLine(flight: flight)
                 AirportTime(code: flight.attributes.destinationIata, times: flight.arrival, alignment: .trailing, cancelled: flight.isCancelled, dayOffset: flight.arrivalDayOffset)
             }
-            FlightFooter(flight: flight, isStale: isStale)
-            if !isStale, !flight.isAssumed, let minutes = flight.forecastMinutes {
+            FlightFooter(flight: flight)
+            if !flight.isAssumed, let minutes = flight.forecastMinutes {
                 ForecastNote(minutes: minutes)
             }
         }
