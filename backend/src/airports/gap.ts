@@ -3,6 +3,8 @@ import type { GateStatus } from "../domain/state.ts";
 import { fetchText, localParts, minutesApart, splitIdent, type AirportSource } from "./shared.ts";
 
 const ENDPOINT = "https://www.aeropuertosgap.com.mx/es/?option=com_infovuelo&Itemid=746";
+const PAGE_SIZE = 20;
+const MAX_PAGES = 15;
 const MAX_MINUTES_APART = 180;
 
 const gateStatuses: Record<string, GateStatus> = {
@@ -33,36 +35,35 @@ function parseRows(html: string): Row[] {
   });
 }
 
-async function findRow(iata: string, direction: "S" | "L", idents: string[], knownId: string | null, s: FlightSnapshot) {
-  const departs = s.scheduledOut && s.origin?.timeZone ? localParts(s.scheduledOut, s.origin.timeZone) : null;
-  const arrives = s.scheduledIn && s.destination?.timeZone ? localParts(s.scheduledIn, s.destination.timeZone) : null;
-  const [local, opposite] = direction === "S" ? [departs, arrives] : [arrives, departs];
-  if (!local) return null;
-  const queries = knownId ? [knownId] : idents.flatMap((ident) => {
+// The search by flight number returns only one entry for a flight between two GAP airports, possibly the other airport's. The list per airport has both.
+async function findRow(iata: string, direction: "S" | "L", idents: string[], knownId: string | null, scheduled: string | null, timeZone: string | null) {
+  if (!scheduled || !timeZone) return null;
+  const local = localParts(scheduled, timeZone);
+  const numbers = knownId ? [knownId] : idents.flatMap((ident) => {
     const parts = splitIdent(ident);
     return parts ? [`${parts.airline} ${parts.number}`] : [];
   });
-  for (const query of [...new Set(queries)]) {
-    const body = new URLSearchParams({ codvuelo: query, MM_s_l: direction, MM_numero: "numero", iata });
-    const rows = parseRows(await fetchText(ENDPOINT, { method: "POST", body }));
-    // Between two GAP airports the site may return the other airport's entry, with that airport's gate, belt and time.
-    const row = rows.find((r) => {
-      const apart = minutesApart(r.minutes, local.minutes);
-      return r.number === query && r.date === local.date && apart <= MAX_MINUTES_APART && (!opposite || apart <= minutesApart(r.minutes, opposite.minutes));
-    });
-    if (row) return { id: query, row };
+  const latest = `${local.date} ${String(local.minutes + MAX_MINUTES_APART).padStart(4, "0")}`;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const body = new URLSearchParams({ iata, MM_s_l: direction, MM_noNumero: "noNumero", compania_asoc: "", proc_dest: "", fecha_programada: "-1", orderBy: "fecha_programada" });
+    const rows = parseRows(await fetchText(`${ENDPOINT}&task=2&initLimit=${page}`, { method: "POST", body }));
+    const row = rows.find((r) => numbers.includes(r.number) && r.date === local.date && minutesApart(r.minutes, local.minutes) <= MAX_MINUTES_APART);
+    if (row) return { id: row.number, row };
+    const last = rows.at(-1);
+    if (!last || rows.length < PAGE_SIZE || `${last.date} ${String(last.minutes).padStart(4, "0")}` > latest) return null;
   }
   return null;
 }
 
 export function gap(iata: string): AirportSource {
   return {
+    gateDayAhead: true,
     async departure(idents: string[], knownId: string | null, s: FlightSnapshot) {
-      const found = await findRow(iata, "S", idents, knownId, s);
+      const found = await findRow(iata, "S", idents, knownId, s.scheduledOut, s.origin?.timeZone ?? null);
       return found && { id: found.id, status: gateStatuses[found.row.remark] ?? null, gate: found.row.gate };
     },
     async arrival(idents: string[], knownId: string | null, s: FlightSnapshot) {
-      const found = await findRow(iata, "L", idents, knownId, s);
+      const found = await findRow(iata, "L", idents, knownId, s.scheduledIn, s.destination?.timeZone ?? null);
       return found && { id: found.id, belt: found.row.belt, exit: null, baggageDelivering: false };
     },
   };
