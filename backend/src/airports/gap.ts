@@ -33,9 +33,11 @@ function parseRows(html: string): Row[] {
   });
 }
 
-async function findRow(iata: string, direction: "S" | "L", idents: string[], knownId: string | null, scheduled: string | null, timeZone: string | null) {
-  if (!scheduled || !timeZone) return null;
-  const local = localParts(scheduled, timeZone);
+async function findRow(iata: string, direction: "S" | "L", idents: string[], knownId: string | null, s: FlightSnapshot) {
+  const departs = s.scheduledOut && s.origin?.timeZone ? localParts(s.scheduledOut, s.origin.timeZone) : null;
+  const arrives = s.scheduledIn && s.destination?.timeZone ? localParts(s.scheduledIn, s.destination.timeZone) : null;
+  const [local, opposite] = direction === "S" ? [departs, arrives] : [arrives, departs];
+  if (!local) return null;
   const queries = knownId ? [knownId] : idents.flatMap((ident) => {
     const parts = splitIdent(ident);
     return parts ? [`${parts.airline} ${parts.number}`] : [];
@@ -43,7 +45,11 @@ async function findRow(iata: string, direction: "S" | "L", idents: string[], kno
   for (const query of [...new Set(queries)]) {
     const body = new URLSearchParams({ codvuelo: query, MM_s_l: direction, MM_numero: "numero", iata });
     const rows = parseRows(await fetchText(ENDPOINT, { method: "POST", body }));
-    const row = rows.find((r) => r.number === query && r.date === local.date && minutesApart(r.minutes, local.minutes) <= MAX_MINUTES_APART);
+    // Between two GAP airports the site may return the other airport's entry, with that airport's gate, belt and time.
+    const row = rows.find((r) => {
+      const apart = minutesApart(r.minutes, local.minutes);
+      return r.number === query && r.date === local.date && apart <= MAX_MINUTES_APART && (!opposite || apart <= minutesApart(r.minutes, opposite.minutes));
+    });
     if (row) return { id: query, row };
   }
   return null;
@@ -52,11 +58,11 @@ async function findRow(iata: string, direction: "S" | "L", idents: string[], kno
 export function gap(iata: string): AirportSource {
   return {
     async departure(idents: string[], knownId: string | null, s: FlightSnapshot) {
-      const found = await findRow(iata, "S", idents, knownId, s.scheduledOut, s.origin?.timeZone ?? null);
+      const found = await findRow(iata, "S", idents, knownId, s);
       return found && { id: found.id, status: gateStatuses[found.row.remark] ?? null, gate: found.row.gate };
     },
     async arrival(idents: string[], knownId: string | null, s: FlightSnapshot) {
-      const found = await findRow(iata, "L", idents, knownId, s.scheduledIn, s.destination?.timeZone ?? null);
+      const found = await findRow(iata, "L", idents, knownId, s);
       return found && { id: found.id, belt: found.row.belt, exit: null, baggageDelivering: false };
     },
   };
