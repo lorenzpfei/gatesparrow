@@ -1970,13 +1970,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lands in"
+            "value": "Arrives in"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Landung in"
+            "value": "Ankunft in"
           }
         }
       }
