@@ -1,4 +1,4 @@
-import { DONE_AFTER_IN_MS, type FlightState } from "./state.ts";
+import { doneAt, type FlightState } from "./state.ts";
 import { expectedOutMs, isoToMs, type FlightSnapshot } from "./snapshot.ts";
 
 const MINUTE = 60_000;
@@ -27,8 +27,7 @@ function step(s: FlightSnapshot, state: FlightState, now: number): Step | null {
   if (state === "done" || state === "cancelled") return null;
 
   if (state === "landed" || state === "at_gate" || s.actualOn) {
-    const actualIn = isoToMs(s.actualIn);
-    return { interval: POLL_INTERVALS.afterLanding, boundary: actualIn === null ? null : actualIn + DONE_AFTER_IN_MS };
+    return { interval: POLL_INTERVALS.afterLanding, boundary: doneAt(s) };
   }
 
   if (s.actualOff) {

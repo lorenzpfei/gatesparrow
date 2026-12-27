@@ -129,9 +129,11 @@ describe("polling plan", () => {
     expect(interval(airborne, at("2026-06-15T09:02:00Z"))).toBe(8 * MINUTE);
   });
 
-  it("keeps polling until 30 minutes after gate arrival and then stops", () => {
+  it("stops polling 30 minutes after gate arrival, or two hours after landing without a gate time", () => {
     const landed = snap({ actual_off: "2026-06-15T08:15:00Z", actual_on: "2026-06-15T09:50:00Z" });
     expect(interval(landed, at("2026-06-15T09:52:00Z"))).toBe(5 * MINUTE);
+    expect(interval(landed, at("2026-06-15T11:49:00Z"))).toBe(MINUTE);
+    expect(interval(landed, at("2026-06-15T11:50:00Z"))).toBeNull();
     const arrived = snap({ actual_off: "2026-06-15T08:15:00Z", actual_on: "2026-06-15T09:50:00Z", actual_in: "2026-06-15T10:00:00Z" });
     expect(interval(arrived, at("2026-06-15T10:28:00Z"))).toBe(2 * MINUTE);
     expect(interval(arrived, at("2026-06-15T10:30:00Z"))).toBeNull();

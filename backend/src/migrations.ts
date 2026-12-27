@@ -363,4 +363,11 @@ alter table flights add column manual_gate text;
 alter table flights add column manual_gate_over text;
 `,
   },
+  {
+    name: "024_failed_calls_are_free",
+    sql: `
+update api_usage set cost_usd = 0 where status >= 400;
+delete from notifications_sent where key = 'budget_exhausted:2026-12';
+`,
+  },
 ];

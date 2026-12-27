@@ -98,8 +98,7 @@ export class AeroApi {
 
       const response = await fetch(BASE_URL + path, { headers: { "x-apikey": this.apiKey, accept: "application/json" } });
       const body = (await response.json().catch(() => null)) as (T & { num_pages?: number }) | null;
-      const billable = response.status !== 429 && response.status < 500;
-      const cost = billable ? costPerResultSet * (body?.num_pages ?? 1) : 0;
+      const cost = response.ok ? costPerResultSet * (body?.num_pages ?? 1) : 0;
       await this.sql`insert into api_usage (endpoint, status, cost_usd) values (${endpoint}, ${response.status}, ${cost})`;
 
       if (response.ok && body) return body;
