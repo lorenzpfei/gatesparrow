@@ -1,16 +1,20 @@
 import type { FastifyInstance } from "fastify";
 import type { Sql } from "./db.ts";
+import { readPage, type PageFacts } from "./pageReader.ts";
 import { clusterTrips, planTrips, type StoredTrip, type TripItem } from "./domain/trips.ts";
 import { userId, viewerId, visibility } from "./sharing.ts";
 import { decodeEntities, downloadImage, fetchFollowing, jsonLdObjects, meta, number, text, type JsonLd } from "./stays.ts";
 
 export type OpeningHours = { days: number[]; opens: string; closes: string };
 
+export type Session = { date: string; startTime: string | null; durationMinutes: number | null; name: string | null; address: string | null; city: string | null };
+
 export type ActivityPreview = {
   url: string;
   name: string | null;
   address: string | null;
   city: string | null;
+  countryCode: string | null;
   latitude: number | null;
   longitude: number | null;
   imageUrl: string | null;
@@ -19,6 +23,7 @@ export type ActivityPreview = {
   startTime: string | null;
   durationMinutes: number | null;
   openingHours: OpeningHours[];
+  sessions: Session[];
 };
 
 const DAYS: Record<string, number> = { mo: 1, tu: 2, we: 3, th: 4, fr: 5, sa: 6, su: 7 };
@@ -74,6 +79,16 @@ export function parseOpeningHours(place: JsonLd): OpeningHours[] {
     }),
   );
 }
+
+const hasTime = (value: string | null): value is string => !!value && /T\d{2}:\d{2}/.test(value);
+
+const eventMinutes = (item: JsonLd | undefined): number | null => {
+  const start = text(item?.startDate);
+  const end = text(item?.endDate);
+  if (!hasTime(start) || !hasTime(end)) return null;
+  const minutes = Math.round((Date.parse(end) - Date.parse(start)) / 60_000);
+  return minutes > 0 && minutes <= 1440 ? minutes : null;
+};
 
 const isoMinutes = (value: unknown): number | null => {
   const match = typeof value === "string" ? value.match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/) : null;
@@ -146,6 +161,26 @@ const geoOf = (value: unknown): Coordinates | null => {
   return coordinates(geo.latitude, geo.longitude);
 };
 
+const venueOf = (item: JsonLd) => {
+  const location = [item.location].flat()[0];
+  const place = (typeof location === "object" && location !== null ? location : {}) as JsonLd;
+  return { ...addressOf(item.address ?? place.address), venue: text(place.name), geo: geoOf(item.geo) ?? geoOf(place.geo) };
+};
+
+const sessionsOf = (events: JsonLd[]): Session[] => {
+  const sessions = new Map<string, Session>();
+  for (const event of events) {
+    const start = text(event.startDate);
+    if (!start || !/^\d{4}-\d{2}-\d{2}/.test(start)) continue;
+    const { address, city } = venueOf(event);
+    const session = { date: start.slice(0, 10), startTime: hasTime(start) ? clock(start.slice(11)) : null, durationMinutes: eventMinutes(event), name: text(event.name), address, city };
+    sessions.set(`${start} ${address ?? city}`, session);
+  }
+  return [...sessions.values()].sort((a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`));
+};
+
+const MAX_SESSIONS = 60;
+
 export function parseActivityPage(html: string): Omit<ActivityPreview, "url"> {
   const objects = mergeById(jsonLdObjects(html));
   const publishers = publisherIds(objects);
@@ -154,35 +189,33 @@ export function parseActivityPage(html: string): Omit<ActivityPreview, "url"> {
     candidates.find((item) => item.startDate || item.openingHoursSpecification || item.openingHours) ??
     candidates.find((item) => item.address || item.geo || item.location) ??
     candidates.find((item) => types(item).some((type) => OUTING.test(type)));
-  const location = typeof place?.location === "object" && place.location !== null ? (place.location as JsonLd) : null;
-  const { address, city } = addressOf(place?.address ?? location?.address);
-  const geo = geoOf(place?.geo) ?? geoOf(location?.geo);
-  const sessions = new Set(candidates.filter((item) => text(item.name) === text(place?.name)).map((item) => text(item.startDate)).filter(Boolean));
-  const firstStart = text(place?.startDate);
-  const start = sessions.size > 1 ? null : firstStart;
-  const end = text(place?.endDate);
-  const hasTime = (value: string | null) => !!value && /T\d{2}:\d{2}/.test(value);
-  const eventMinutes = firstStart && end && hasTime(firstStart) && hasTime(end) ? Math.round((Date.parse(end) - Date.parse(firstStart)) / 60_000) : null;
+  const events = candidates.filter((item) => item.startDate);
+  const venue = place ? venueOf(place) : null;
+  const isOneVenue = new Set(events.map(venueOf).map(({ address, city, venue }) => address ?? venue ?? city)).size <= 1;
+  const sessions = sessionsOf(events);
+  const only = sessions.length === 1 ? sessions[0]! : null;
   const title = html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1];
   const siteName = meta(html, "og:site_name");
   const images = [...new Set([meta(html, "og:image"), meta(html, "twitter:image"), imageOf(place?.image)].filter((url): url is string => !!url))];
   const titles = [meta(html, "og:title"), meta(html, "twitter:title"), title ? decodeEntities(title).trim() : null].flatMap((value) => (value ? [pageTitle(value)] : []));
   return {
     name: text(place?.name) ?? [...titles, siteName].find((name) => name && !GENERIC_TITLE.test(name)) ?? null,
-    address,
-    city,
-    latitude: geo?.latitude ?? null,
-    longitude: geo?.longitude ?? null,
+    address: isOneVenue ? (venue?.address ?? null) : null,
+    city: isOneVenue ? (venue?.city ?? null) : null,
+    countryCode: null,
+    latitude: isOneVenue ? (venue?.geo?.latitude ?? null) : null,
+    longitude: isOneVenue ? (venue?.geo?.longitude ?? null) : null,
     imageUrl: images[0] ?? null,
     imageUrls: images,
-    date: start && /^\d{4}-\d{2}-\d{2}/.test(start) ? start.slice(0, 10) : null,
-    startTime: start && hasTime(start) ? clock(start.slice(11)) : null,
-    durationMinutes: isoMinutes(place?.duration) ?? isoMinutes(place?.timeRequired) ?? (eventMinutes && eventMinutes > 0 && eventMinutes <= 1440 ? eventMinutes : null),
+    date: only?.date ?? null,
+    startTime: only?.startTime ?? null,
+    durationMinutes: isoMinutes(place?.duration) ?? isoMinutes(place?.timeRequired) ?? eventMinutes(place),
     openingHours: place ? parseOpeningHours(place) : [],
+    sessions: sessions.length > 1 ? sessions.slice(0, MAX_SESSIONS) : [],
   };
 }
 
-const EMPTY_PAGE: Omit<ActivityPreview, "url"> = { name: null, address: null, city: null, latitude: null, longitude: null, imageUrl: null, imageUrls: [], date: null, startTime: null, durationMinutes: null, openingHours: [] };
+const EMPTY_PAGE: Omit<ActivityPreview, "url"> = { name: null, address: null, city: null, countryCode: null, latitude: null, longitude: null, imageUrl: null, imageUrls: [], date: null, startTime: null, durationMinutes: null, openingHours: [], sessions: [] };
 
 const coordinatesIn = (value: string | null): Coordinates | null => {
   const match = value?.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
@@ -240,17 +273,42 @@ const mapLinkAmong = (links: string[]): ActivityPreview | null => {
   return null;
 };
 
-export async function previewActivity(link: string, pageHtml?: string): Promise<ActivityPreview> {
+export function mergeFacts(page: Omit<ActivityPreview, "url">, facts: PageFacts | null): Omit<ActivityPreview, "url"> {
+  if (!facts) return page;
+  if (!facts.describesActivity) return EMPTY_PAGE;
+  const listed = page.sessions.length || page.date ? [] : facts.sessions;
+  const only = listed.length === 1 ? listed[0]! : null;
+  const sessions = page.sessions.length ? page.sessions : listed.length > 1 ? listed.slice(0, MAX_SESSIONS) : [];
+  const variesByVenue = new Set(sessions.map((session) => session.address ?? session.city)).size > 1;
+  return {
+    ...page,
+    name: facts.name ?? page.name,
+    address: page.address ?? (variesByVenue ? null : (only?.address ?? facts.address)),
+    city: page.city ?? (variesByVenue ? null : (only?.city ?? facts.city)),
+    countryCode: facts.countryCode,
+    date: page.date ?? only?.date ?? null,
+    startTime: page.startTime ?? only?.startTime ?? null,
+    durationMinutes: page.durationMinutes ?? only?.durationMinutes ?? facts.durationMinutes,
+    openingHours: page.openingHours.length ? page.openingHours : mergeHours(facts.openingHours),
+    sessions,
+  };
+}
+
+export async function previewActivity(link: string, pageHtml?: string, pageText?: string, geminiApiKey?: string): Promise<ActivityPreview> {
+  const read = async (url: string, html: string): Promise<ActivityPreview> => {
+    const page = parseActivityPage(html);
+    const facts = geminiApiKey ? await readPage(geminiApiKey, url, html, pageText) : null;
+    return { url: meta(html, "og:url") ?? url, ...mergeFacts(page, facts) };
+  };
   const linked = mapLinkAmong([link]);
   if (linked && (linked.latitude != null || pageHtml)) return linked;
-  if (pageHtml) return { url: meta(pageHtml, "og:url") ?? link, ...parseActivityPage(pageHtml) };
+  if (pageHtml) return read(link, pageHtml);
   const start = new URL(link);
   const { hops, html } = await fetchFollowing(start).catch(() => ({ hops: [start], html: null }));
   const last = hops.at(-1)!.toString();
   const map = mapLinkAmong(hops.map(String).reverse());
   if (map) return map;
-  if (!html) return { url: last, ...EMPTY_PAGE };
-  return { url: meta(html, "og:url") ?? last, ...parseActivityPage(html) };
+  return html ? read(last, html) : { url: last, ...EMPTY_PAGE };
 }
 
 type TripRow = {
@@ -437,7 +495,7 @@ const activityBody = {
   },
 } as const;
 
-export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
+export function registerTripRoutes(app: FastifyInstance, sql: Sql, geminiApiKey?: string): void {
   const tripColumns = sql`id, user_id, name, start_date, end_date, auto, excluded_flight_ids, excluded_stay_ids, emoji, image is not null as has_image`;
 
   app.get("/trips", async (request) => {
@@ -497,13 +555,13 @@ export function registerTripRoutes(app: FastifyInstance, sql: Sql): void {
     return body.imageUrl?.startsWith("https://") ? downloadImage(body.imageUrl) : null;
   };
 
-  app.post<{ Body: { url: string; html?: string } }>(
+  app.post<{ Body: { url: string; html?: string; text?: string } }>(
     "/activities/preview",
     {
       bodyLimit: 4_000_000,
-      schema: { body: { type: "object", required: ["url"], properties: { url: { type: "string", pattern: "^https?://", maxLength: 2000 }, html: { type: "string", maxLength: 3_500_000 } } } },
+      schema: { body: { type: "object", required: ["url"], properties: { url: { type: "string", pattern: "^https?://", maxLength: 2000 }, html: { type: "string", maxLength: 3_500_000 }, text: { type: "string", maxLength: 200_000 } } } },
     },
-    async (request) => previewActivity(request.body.url, request.body.html),
+    async (request) => previewActivity(request.body.url, request.body.html, request.body.text, geminiApiKey),
   );
 
   app.get("/activities", async (request) => {

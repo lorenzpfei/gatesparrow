@@ -436,5 +436,5 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
   );
 
   registerStayRoutes(app, sql);
-  registerTripRoutes(app, sql);
+  registerTripRoutes(app, sql, config.geminiApiKey);
 }

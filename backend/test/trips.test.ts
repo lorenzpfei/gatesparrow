@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clusterTrips, planTrips, type TripItem } from "../src/domain/trips.ts";
+import { checkFacts } from "../src/pageReader.ts";
 import { parseActivityPage, parseOpeningHours, previewActivity } from "../src/trips.ts";
 
 const flight = (date: string, city: string | null = null): TripItem => ({ kind: "flight", start: date, end: date, city });
@@ -125,6 +126,19 @@ describe("activity pages", () => {
     const slot = (start: string, end: string) => ({ "@context": "https://schema.org", "@type": "Event", name: "Teotihuacán day trip", startDate: start, endDate: end });
     const html = `<script type="application/ld+json">${JSON.stringify([slot("2026-11-29T09:00:00", "2026-11-29T14:30:00"), slot("2026-11-30T10:00:00", "2026-11-30T15:30:00")])}</script>`;
     expect(parseActivityPage(html)).toMatchObject({ name: "Teotihuacán day trip", date: null, startTime: null, durationMinutes: 330 });
+  });
+
+  it("lists shows at different venues instead of taking the first one's place", () => {
+    const show = (name: string, start: string, street: string, city: string) => ({ "@type": "SportsEvent", name, startDate: start, location: { "@type": "Place", name: `Arena ${city}`, address: { streetAddress: street, addressLocality: city } } });
+    const html = `<script type="application/ld+json">${JSON.stringify([show("Monday show", "2027-06-07T20:00:00", "Calle Dos 20", "Puebla"), show("Friday show", "2027-06-04T19:00:00", "Calle Uno 10", "Mexico City")])}</script>`;
+    const page = parseActivityPage(html);
+    expect(page).toMatchObject({ address: null, city: null, date: null, startTime: null });
+    expect(page.sessions.map(({ date, startTime, city }) => [date, startTime, city])).toEqual([["2027-06-04", "19:00", "Mexico City"], ["2027-06-07", "20:00", "Puebla"]]);
+  });
+
+  it("drops an address the model did not find on the page", () => {
+    const facts = { describesActivity: true, name: "Museo Frida Kahlo", address: "Londres 247, Coyoacán", city: "Paris", countryCode: "mx", durationMinutes: null, openingHours: [], sessions: [] };
+    expect(checkFacts(facts, "Museo Frida Kahlo\nLondres 247, Col. Del Carmen, COYOACAN")).toMatchObject({ address: "Londres 247, Coyoacán", city: null, countryCode: "MX" });
   });
 
   it("offers the structured data image when the Open Graph image is gone", () => {
