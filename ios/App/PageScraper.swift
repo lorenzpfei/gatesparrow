@@ -31,13 +31,43 @@ final class PageScraper: NSObject, WKNavigationDelegate {
         webView.isUserInteractionEnabled = false
     }
 
-    func scrape(_ url: URL, timeout: Duration = .seconds(14)) async -> (urls: [URL], listing: ScrapedListing?) {
+    static func render(_ url: URL, timeout: Duration = .seconds(12)) async -> ActivityPage.Page? {
+        await PageScraper().render(url, timeout: timeout)
+    }
+
+    private func render(_ url: URL, timeout: Duration) async -> ActivityPage.Page? {
+        attach()
+        defer { detach() }
+        webView.load(URLRequest(url: url))
+        let started = ContinuousClock.now
+        var previousLength = 0
+        while ContinuousClock.now - started < timeout, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(700))
+            _ = try? await webView.callAsyncJavaScript(Self.scroll, contentWorld: .defaultClient)
+            let length = try? await webView.callAsyncJavaScript(Self.loadedTextLength, contentWorld: .defaultClient) as? Int
+            guard let length, length > Self.minimumTextLength else { continue }
+            if length == previousLength { break }
+            previousLength = length
+        }
+        guard previousLength > 0, let url = webView.url,
+              let html = try? await webView.callAsyncJavaScript(Self.content, contentWorld: .defaultClient) as? String
+        else { return nil }
+        return ActivityPage.Page(url: url, html: html)
+    }
+
+    private func attach() {
         let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }
         window?.insertSubview(webView, at: 0)
-        defer {
-            webView.stopLoading()
-            webView.removeFromSuperview()
-        }
+    }
+
+    private func detach() {
+        webView.stopLoading()
+        webView.removeFromSuperview()
+    }
+
+    func scrape(_ url: URL, timeout: Duration = .seconds(14)) async -> (urls: [URL], listing: ScrapedListing?) {
+        attach()
+        defer { detach() }
         urls = [url]
         webView.load(URLRequest(url: url))
         let started = ContinuousClock.now
@@ -79,6 +109,18 @@ final class PageScraper: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         record(webView.url)
     }
+
+    private static let minimumTextLength = 200
+
+    private static let loadedTextLength = """
+    return document.readyState === "complete" ? (document.body?.innerText ?? "").length : 0;
+    """
+
+    private static let content = """
+    const page = document.documentElement.cloneNode(true);
+    page.querySelectorAll('script:not([type="application/ld+json"]), style, svg').forEach(element => element.remove());
+    return page.outerHTML.slice(0, 1000000);
+    """
 
     private static let scroll = """
     window.scrollBy(0, 1200);

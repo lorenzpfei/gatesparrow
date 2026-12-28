@@ -104,6 +104,7 @@ struct StayEditorView: View {
     @State private var form: StayForm
     @State private var isSaving = false
     @State private var errorMessage: String?
+    @State private var farPlace: FarPlace?
     private let initialAddress: String
 
     init(form: StayForm, existing: Stay? = nil, tripId: Int? = nil, onSaved: @escaping (Stay) -> Void, onCancel: @escaping () -> Void) {
@@ -167,6 +168,7 @@ struct StayEditorView: View {
                 Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.critical)
             }
         }
+        .farPlaceConfirmation($farPlace) { Task { await save(confirmed: true) } }
         .navigationTitle(LocalizedStringKey(existing == nil ? "stay.add_title" : "stay.edit_title"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
@@ -213,7 +215,17 @@ struct StayEditorView: View {
         }
     }
 
-    private func save() async {
+    private func isNearListing(latitude: Double?, longitude: Double?) -> Bool {
+        guard existing == nil, let listedLatitude = form.latitude, let listedLongitude = form.longitude, let latitude, let longitude else { return true }
+        return Place(latitude: latitude, longitude: longitude).distance(to: Place(latitude: listedLatitude, longitude: listedLongitude)) < 50_000
+    }
+
+    private var tripFlights: [Flight] {
+        if let trip = store.trips.first(where: { $0.id == tripId }) { return store.contents(of: trip).flights }
+        return (store.flights + store.pastFlights).filter { $0.shared != true && $0.state != "cancelled" }
+    }
+
+    private func save(confirmed: Bool = false) async {
         guard let client = store.client else { return }
         isSaving = true
         defer { isSaving = false }
@@ -223,7 +235,7 @@ struct StayEditorView: View {
         var located = !lookUpAddress
         if lookUpAddress || form.countryCode == nil,
            let place = await StayGeocoder.place(address: lookUpAddress ? address : nil, latitude: form.latitude, longitude: form.longitude),
-           !lookUpAddress || PlaceSearch.place(postalCode: place.postalCode, city: place.city, fits: address) {
+           !lookUpAddress || PlaceSearch.place(postalCode: place.postalCode, city: place.city, countryCode: place.countryCode, fits: address) && isNearListing(latitude: place.latitude, longitude: place.longitude) {
             if lookUpAddress {
                 form.latitude = place.latitude ?? form.latitude
                 form.longitude = place.longitude ?? form.longitude
@@ -235,13 +247,21 @@ struct StayEditorView: View {
         if !located, address.contains(#/\b\d{5}\b/#) {
             let name = form.name.trimmingCharacters(in: .whitespaces)
             for query in [name, address] where !query.isEmpty {
-                guard let match = await PlaceSearch.first(query, near: nil), match.fits(address) else { continue }
+                guard let match = await PlaceSearch.first(query, near: nil), match.fits(address), isNearListing(latitude: match.latitude, longitude: match.longitude) else { continue }
                 form.latitude = match.latitude
                 form.longitude = match.longitude
                 form.city = form.city ?? match.city
                 form.countryCode = match.countryCode ?? form.countryCode
                 break
             }
+        }
+        if form.countryCode == nil, form.latitude != nil {
+            form.countryCode = await StayGeocoder.place(address: nil, latitude: form.latitude, longitude: form.longitude)?.countryCode
+        }
+        if !confirmed, form.latitude != existing?.latitude, let latitude = form.latitude, let longitude = form.longitude,
+           let far = FarPlace.stay(at: Place(latitude: latitude, longitude: longitude), checkIn: form.checkIn, after: tripFlights) {
+            farPlace = far
+            return
         }
         let draft = StayDraft(
             name: form.name.trimmingCharacters(in: .whitespaces),

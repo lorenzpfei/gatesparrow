@@ -123,11 +123,20 @@ struct TripRoute: Hashable {
     let id: Int
 }
 
+struct ActivitySession: Decodable, Hashable {
+    var date: String
+    var startTime: String?
+    var durationMinutes: Int?
+    var address: String?
+    var city: String?
+}
+
 struct ActivityPreview: Decodable {
     var url: String
     var name: String?
     var address: String?
     var city: String?
+    var countryCode: String?
     var latitude: Double?
     var longitude: Double?
     var imageUrl: String?
@@ -136,6 +145,7 @@ struct ActivityPreview: Decodable {
     var startTime: String?
     var durationMinutes: Int?
     var openingHours: [OpeningHours]
+    var sessions: [ActivitySession]?
 }
 
 struct ActivityDraft: Encodable {

@@ -29,6 +29,8 @@ struct ActivityForm {
     var imageUrl: String?
     var imageUrls: [String] = []
     var imageData: Data?
+    var sessions: [ActivitySession] = []
+    var session: ActivitySession?
 
     init(trip: Trip, day: String?, time: String?, scheduled: Bool) {
         tripId = trip.id
@@ -57,6 +59,7 @@ struct ActivityForm {
         url = preview.url
         address = preview.address ?? address
         city = preview.city
+        countryCode = preview.countryCode
         latitude = preview.latitude
         longitude = preview.longitude
         imageUrl = preview.imageUrl
@@ -71,6 +74,33 @@ struct ActivityForm {
             isScheduled = true
         }
         if let time = StayDay.time(preview.startTime) { startTime = time }
+    }
+
+    var needsSession: Bool { sessions.count > 1 && session == nil && address.isEmpty }
+
+    mutating func offer(_ sessions: [ActivitySession], in trip: Trip, on day: String?) {
+        self.sessions = sessions.filter { trip.startDate <= $0.date && $0.date <= trip.endDate }
+        let sameDay = self.sessions.filter { $0.date == day }
+        if let only = sameDay.count == 1 ? sameDay.first : self.sessions.count == 1 ? self.sessions.first : nil {
+            choose(only)
+        }
+    }
+
+    mutating func choose(_ session: ActivitySession) {
+        self.session = session
+        date = StayDay.date(session.date) ?? date
+        startTime = StayDay.time(session.startTime) ?? startTime
+        isScheduled = true
+        if let minutes = session.durationMinutes {
+            durationMinutes = minutes
+            durationFromSite = true
+        }
+        guard session.address != nil || session.city != nil else { return }
+        address = session.address ?? ""
+        city = session.city
+        latitude = nil
+        longitude = nil
+        timeZone = nil
     }
 
     mutating func locate(near center: CLLocationCoordinate2D?) async {
@@ -187,10 +217,14 @@ struct AddActivityView: View {
         phase = .loading
         var form = emptyForm
         form.url = url.absoluteString
-        let page = await ActivityPage.load(url)
+        async let rendering = PageScraper.render(url)
+        let loaded = await ActivityPage.load(url)
+        var page = loaded
+        if !ActivityPage.isMap(loaded?.url ?? url), let rendered = await rendering { page = rendered }
         let pageURL = page?.url ?? url
         if let preview = try? await client.previewActivity(url: pageURL.absoluteString, html: page?.html) {
             form.apply(preview)
+            form.offer(preview.sessions ?? [], in: trip, on: day)
         }
         form.imageUrl = nil
         for candidate in form.imageUrls.compactMap({ URL(string: $0, relativeTo: pageURL)?.absoluteURL }) {
@@ -206,7 +240,7 @@ struct AddActivityView: View {
         }
         if form.name.isEmpty {
             form.name = url.host()?.replacing(#/^www\./#, with: "") ?? ""
-        } else if form.latitude == nil || form.address.isEmpty {
+        } else if (form.latitude == nil || form.address.isEmpty) && !form.needsSession {
             await form.locate(near: store.contents(of: trip).searchCenter(on: form.date))
         }
         phase = .edit(form)
@@ -221,6 +255,7 @@ struct ActivityEditorView: View {
     @State private var form: ActivityForm
     @State private var isSaving = false
     @State private var errorMessage: String?
+    @State private var farPlace: FarPlace?
     private let initialAddress: String
 
     private static let durations = [15, 30, 45, 60, 75, 90, 120, 150, 180, 240, 300, 360, 480, 600]
@@ -265,6 +300,17 @@ struct ActivityEditorView: View {
                     }
                 }
             }
+            if form.sessions.count > 1 {
+                Section {
+                    Picker("activity.session", selection: $form.session) {
+                        if form.session == nil { Text("activity.session_none").tag(ActivitySession?.none) }
+                        ForEach(form.sessions, id: \.self) { Text(verbatim: sessionLabel($0)).tag(Optional($0)) }
+                    }
+                    .pickerStyle(.navigationLink)
+                } footer: {
+                    Text("activity.sessions_footer")
+                }
+            }
             Section {
                 Toggle("activity.scheduled", isOn: $form.isScheduled)
                 if form.isScheduled {
@@ -300,6 +346,10 @@ struct ActivityEditorView: View {
                 Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.critical)
             }
         }
+        .onChange(of: form.session) { _, session in
+            if let session { form.choose(session) }
+        }
+        .farPlaceConfirmation($farPlace) { Task { await save(confirmed: true) } }
         .navigationTitle(LocalizedStringKey(existing == nil ? "activity.add" : "activity.edit"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -332,7 +382,12 @@ struct ActivityEditorView: View {
         }
     }
 
-    private func save() async {
+    private func sessionLabel(_ session: ActivitySession) -> String {
+        let day = StayDay.date(session.date)?.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) ?? session.date
+        return [[day, session.startTime].compactMap { $0 }.joined(separator: ", "), session.city].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func save(confirmed: Bool = false) async {
         guard let client = store.client else { return }
         isSaving = true
         defer { isSaving = false }
@@ -348,12 +403,18 @@ struct ActivityEditorView: View {
         let address = form.address
         if form.timeZone == nil || form.latitude == nil,
            let place = await StayGeocoder.place(address: form.latitude == nil ? address.nilIfEmpty : nil, latitude: form.latitude, longitude: form.longitude),
-           form.latitude != nil || PlaceSearch.place(postalCode: place.postalCode, city: place.city, fits: address) {
+           form.latitude != nil || PlaceSearch.place(postalCode: place.postalCode, city: place.city, countryCode: place.countryCode, fits: address) {
             form.latitude = form.latitude ?? place.latitude
             form.longitude = form.longitude ?? place.longitude
             form.city = form.city ?? place.city
             form.countryCode = place.countryCode ?? form.countryCode
             form.timeZone = place.timeZone ?? form.timeZone
+        }
+        let isMoved = form.latitude != existing?.latitude || (form.isScheduled ? StayDay.string(form.date) : nil) != existing?.date
+        if !confirmed, isMoved, let latitude = form.latitude, let longitude = form.longitude,
+           let far = FarPlace.activity(at: Place(latitude: latitude, longitude: longitude), on: form.isScheduled ? StayDay.string(form.date) : nil, in: store.contents(of: selectedTrip)) {
+            farPlace = far
+            return
         }
         let draft = ActivityDraft(
             tripId: form.tripId,
