@@ -368,7 +368,7 @@ struct TripTimelineView: View {
                             OfflineNotice(since: APIClient.cachedAt("trips")).font(.subheadline)
                         }
                         ForEach(layout.leading) { row in
-                            rowView(row, zone: contents.timeZone).id(row.id)
+                            rowView(row, contents: contents).id(row.id)
                         }
                         ForEach(layout.stretches) { stretch in
                             if let stay = stretch.stay {
@@ -462,7 +462,7 @@ struct TripTimelineView: View {
         ForEach(days) { day in
             DaySection(day: day.day, isToday: day.isToday, place: place(of: day.day, in: contents)) {
                 ForEach(day.rows) { row in
-                    rowView(row, zone: contents.timeZone).id(row.id)
+                    rowView(row, contents: contents).id(row.id)
                 }
             }
             .id(day.id)
@@ -475,7 +475,7 @@ struct TripTimelineView: View {
     }
 
     @ViewBuilder
-    private func rowView(_ row: TimelineRow, zone: TimeZone) -> some View {
+    private func rowView(_ row: TimelineRow, contents: TripContents) -> some View {
         switch row {
         case .startsIn(let days):
             GapRow(text: Text("timeline.starts_in \(days)"), target: nil, onAdd: { _ in })
@@ -499,9 +499,9 @@ struct TripTimelineView: View {
             .padding(.vertical, 8)
             .background(Palette.warningSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         case .morning(_, let until, let target):
-            GapRow(text: Text("timeline.free_until \(TripClock.time(until, in: zone))"), target: target) { gap = $0 }
+            GapRow(text: Text("timeline.free_until \(TripClock.time(until, in: target.timeZone))"), target: target) { gap = $0 }
         case .evening(_, let from, let target):
-            GapRow(text: Text("timeline.free_from \(TripClock.time(from, in: zone))"), target: target) { gap = $0 }
+            GapRow(text: Text("timeline.free_from \(TripClock.time(from, in: target.timeZone))"), target: target) { gap = $0 }
         case .freeDay(_, let target):
             GapRow(text: Text("timeline.free_day"), target: target) { gap = $0 }
         case .overlap(_, _, let seconds):
@@ -517,7 +517,7 @@ struct TripTimelineView: View {
             .padding(.vertical, 8)
             .background(Palette.warningSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         case .now(_, let date):
-            NowMarker(time: TripClock.time(date, in: zone))
+            NowMarker(time: TripClock.time(date, in: contents.timeZone(at: date)))
         }
     }
 
