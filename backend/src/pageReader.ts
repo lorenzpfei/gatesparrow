@@ -76,8 +76,8 @@ export function checkFacts(facts: PageFacts, source: string): PageFacts {
   };
 }
 
-export async function readPage(apiKey: string, url: string, html: string, renderedText?: string): Promise<PageFacts | null> {
-  const body = renderedText?.trim() || visibleText(html);
+export async function readPage(apiKey: string, url: string, html: string): Promise<PageFacts | null> {
+  const body = visibleText(html);
   const title = decodeEntities(html.match(/<title[^>]*>([^<]*)/i)?.[1] ?? "").trim();
   const excerpt = body.length > HEAD_CHARS + TAIL_CHARS ? `${body.slice(0, HEAD_CHARS)}\n…\n${body.slice(-TAIL_CHARS)}` : body;
   const source = [title, meta(html, "og:title"), meta(html, "og:description"), excerpt].filter(Boolean).join("\n");

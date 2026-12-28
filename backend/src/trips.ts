@@ -294,10 +294,10 @@ export function mergeFacts(page: Omit<ActivityPreview, "url">, facts: PageFacts 
   };
 }
 
-export async function previewActivity(link: string, pageHtml?: string, pageText?: string, geminiApiKey?: string): Promise<ActivityPreview> {
+export async function previewActivity(link: string, pageHtml?: string, geminiApiKey?: string): Promise<ActivityPreview> {
   const read = async (url: string, html: string): Promise<ActivityPreview> => {
     const page = parseActivityPage(html);
-    const facts = geminiApiKey ? await readPage(geminiApiKey, url, html, pageText) : null;
+    const facts = geminiApiKey ? await readPage(geminiApiKey, url, html) : null;
     return { url: meta(html, "og:url") ?? url, ...mergeFacts(page, facts) };
   };
   const linked = mapLinkAmong([link]);
@@ -555,13 +555,13 @@ export function registerTripRoutes(app: FastifyInstance, sql: Sql, geminiApiKey?
     return body.imageUrl?.startsWith("https://") ? downloadImage(body.imageUrl) : null;
   };
 
-  app.post<{ Body: { url: string; html?: string; text?: string } }>(
+  app.post<{ Body: { url: string; html?: string } }>(
     "/activities/preview",
     {
       bodyLimit: 4_000_000,
-      schema: { body: { type: "object", required: ["url"], properties: { url: { type: "string", pattern: "^https?://", maxLength: 2000 }, html: { type: "string", maxLength: 3_500_000 }, text: { type: "string", maxLength: 200_000 } } } },
+      schema: { body: { type: "object", required: ["url"], properties: { url: { type: "string", pattern: "^https?://", maxLength: 2000 }, html: { type: "string", maxLength: 3_500_000 } } } },
     },
-    async (request) => previewActivity(request.body.url, request.body.html, request.body.text, geminiApiKey),
+    async (request) => previewActivity(request.body.url, request.body.html, geminiApiKey),
   );
 
   app.get("/activities", async (request) => {
