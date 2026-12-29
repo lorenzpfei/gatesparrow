@@ -47,6 +47,7 @@ struct Flight: Decodable, Identifiable {
     var checkedBags: Bool?
     var distanceKm: Double?
     var source: DataSource?
+    var aircraftLegs: [AircraftLeg]?
 
     struct DataSource: Decodable {
         var provider: String
@@ -57,6 +58,22 @@ struct Flight: Decodable, Identifiable {
         guard let attributes, let contentState else { return nil }
         return FlightPresentation(attributes: attributes, state: contentState).assumingTakeoff(at: .now, dataFrom: source?.updatedAt)
     }
+}
+
+struct AircraftLeg: Decodable, Hashable {
+    enum Status: String, Decodable { case waiting, airborne, landed }
+
+    var ident: String
+    var originCity: String
+    var destinationCity: String
+    var originTimeZone: String
+    var destinationTimeZone: String
+    var status: Status
+    var out: Date
+    var `in`: Date
+
+    var departure: String { localTime(out, in: TimeZone(identifier: originTimeZone) ?? .current) }
+    var arrival: String { localTime(`in`, in: TimeZone(identifier: destinationTimeZone) ?? .current) }
 }
 
 struct FlightEvent: Decodable, Identifiable {

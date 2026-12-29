@@ -6809,6 +6809,125 @@
           }
         }
       }
+    },
+    "aircraft.arrives %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrives in %1$@ around %2$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ankunft in %1$@ gegen %2$@"
+          }
+        }
+      }
+    },
+    "aircraft.leg_waiting %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "departs around %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abflug gegen %@"
+          }
+        }
+      }
+    },
+    "aircraft.leg_airborne %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "in the air, lands around %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "in der Luft, landet gegen %@"
+          }
+        }
+      }
+    },
+    "aircraft.leg_landed %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "landed at %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gelandet um %@"
+          }
+        }
+      }
+    },
+    "aircraft.arrived %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your aircraft has been at the airport since %@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Flugzeug ist seit %@ da."
+          }
+        }
+      }
+    },
+    "aircraft.reason %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leaves %1$@ later because your aircraft won't arrive until around %2$@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startet %1$@ später, weil dein Flugzeug erst gegen %2$@ ankommt."
+          }
+        }
+      }
+    },
+    "aircraft.reason_expected %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Likely leaves later because your aircraft won't arrive until around %@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startet wahrscheinlich später, weil dein Flugzeug erst gegen %@ ankommt."
+          }
+        }
+      }
     }
   }
 }

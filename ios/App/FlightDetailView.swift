@@ -37,6 +37,9 @@ struct FlightDetailView: View {
                         if let p = flight.presentation {
                             headline(flight, p)
                             JourneyCard(flight: flight, p: p, daylight: daylight(for: flight)) { isEditingSeats = true }
+                            if p.isLateBeforeDeparture, let legs = flight.aircraftLegs, !legs.isEmpty {
+                                AircraftLegsCard(legs: legs, p: p)
+                            }
                         } else {
                             Text("detail.pending \(flight.date)").foregroundStyle(Palette.inkSecondary)
                         }
@@ -415,6 +418,83 @@ private struct JourneyCard: View {
     private func joined(_ parts: [String?]) -> Text? {
         let known = parts.compactMap { $0 }
         return known.isEmpty ? nil : Text(verbatim: known.joined(separator: " · "))
+    }
+}
+
+private struct AircraftLegsCard: View {
+    let legs: [AircraftLeg]
+    let p: FlightPresentation
+
+    private static let minimumTurnaround: TimeInterval = 35 * 60
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let last = legs.last {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: causesDelay(last) ? "clock.badge.exclamationmark" : "airplane.arrival")
+                        .frame(width: 22)
+                        .accessibilityHidden(true)
+                    explanation(last)
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(causesDelay(last) ? Palette.warning : Palette.accent)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14)
+                .background { Rectangle().fill(causesDelay(last) ? Palette.warningSoft : Palette.accentSoft) }
+                .padding(.horizontal, -14)
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(legs, id: \.self) { leg in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: symbol(leg.status))
+                            .foregroundStyle(leg.status == .waiting ? Palette.inkSecondary : Palette.accent)
+                            .frame(width: 22)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("route.from_to \(leg.originCity) \(leg.destinationCity)")
+                                .fontWeight(leg.status == .airborne ? .semibold : .regular)
+                            Text("\(Text(verbatim: leg.ident)) · \(progress(leg))")
+                                .font(.footnote)
+                                .foregroundStyle(Palette.inkSecondary)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(.vertical, 14)
+        }
+        .monospacedDigit()
+        .detailCard()
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func causesDelay(_ leg: AircraftLeg) -> Bool {
+        guard leg.status != .landed, let scheduled = p.departure.scheduled else { return false }
+        return leg.in > scheduled.addingTimeInterval(-Self.minimumTurnaround)
+    }
+
+    private func explanation(_ leg: AircraftLeg) -> Text {
+        if leg.status == .landed { return Text("aircraft.arrived \(leg.arrival)") }
+        guard causesDelay(leg) else { return Text("aircraft.arrives \(leg.destinationCity) \(leg.arrival)") }
+        guard p.isDelayed else { return Text("aircraft.reason_expected \(leg.arrival)") }
+        return Text("aircraft.reason \(String(localized: "event.minutes \(p.state.delayMinutes)")) \(leg.arrival)")
+    }
+
+    private func progress(_ leg: AircraftLeg) -> Text {
+        switch leg.status {
+        case .waiting: Text("aircraft.leg_waiting \(leg.departure)")
+        case .airborne: Text("aircraft.leg_airborne \(leg.arrival)")
+        case .landed: Text("aircraft.leg_landed \(leg.arrival)")
+        }
+    }
+
+    private func symbol(_ status: AircraftLeg.Status) -> String {
+        switch status {
+        case .waiting: "clock"
+        case .airborne: "airplane"
+        case .landed: "checkmark.circle.fill"
+        }
     }
 }
 

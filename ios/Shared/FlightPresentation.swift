@@ -78,6 +78,8 @@ nonisolated struct FlightPresentation {
 
     private var isDelayExpected: Bool { state.delayExpected == true && !isDelayed }
 
+    var isLateBeforeDeparture: Bool { (isDelayed || isDelayExpected) && !hasLeftGate && !isCancelled }
+
     private var estimatedBoardingStatus: LocalizedStringResource? {
         guard state.boardingEstimated, let out = departure.display else { return nil }
         if state.status == "gate_closed" {
