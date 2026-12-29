@@ -12,6 +12,7 @@ import { airportArrival, airportDeparture, airportTerminal, inArrivalWindow, inD
 import { splitIdent } from "./airports/shared.ts";
 import { scheduledAsFlight, scheduleWindow } from "./domain/schedule.ts";
 import { nextPollAt, pollInterval, shouldPollInbound, POLL_INTERVALS, type BudgetLevel } from "./domain/pollingPlan.ts";
+import { aircraftLegs, type AircraftLeg } from "./domain/aircraft.ts";
 import { fetchEstimate } from "./airlabs.ts";
 import { predictedDelayMinutes, withPreviousLeg } from "./domain/inbound.ts";
 import { alertFor, DELAY_ALERT_THRESHOLD_MINUTES, diff, isDelayExpected, type Alert, type FlightEvent, type Observation } from "./domain/diff.ts";
@@ -160,6 +161,15 @@ export class Tracker {
     const snapshot = withManualGate(withAirportData(stored, flight, now), flight);
     const inbound = await this.latestSnapshot(flight.id, "inbound");
     return this.observation(flight, snapshot, inbound, now);
+  }
+
+  async aircraftLegs(flight: FlightRow, s: FlightSnapshot, now: number): Promise<AircraftLeg[]> {
+    if (departed(s) || !s.inboundFaFlightId) return [];
+    const inbound = await this.latestSnapshot(flight.id, "inbound");
+    const [previous] = inbound?.inboundFaFlightId
+      ? await this.sql<{ payload: AeroFlight }[]>`select payload from lookup_cache where fa_flight_id = ${inbound.inboundFaFlightId}`
+      : [];
+    return aircraftLegs(s, inbound, previous ? normalize(previous.payload) : null, this.config.minTurnaroundMinutes, now);
   }
 
   async officialGate(flight: FlightRow, now: number): Promise<string | null> {

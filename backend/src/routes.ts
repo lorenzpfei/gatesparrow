@@ -182,6 +182,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       snapshot: observation?.snapshot ?? null,
       attributes: observation ? buildAttributes(flight.id, flight.ident, observation.snapshot) : null,
       contentState: observation ? buildContentState(observation, await tracker.previousGate(flight.id), now, traveler) : null,
+      aircraftLegs: tracked && !flight.archived ? await tracker.aircraftLegs(flight, tracked.snapshot, now) : [],
       liveActivityActive: (await tracker.activeActivities(flight.id)).some((activity) => activity.user_id === viewer),
       seats: traveler.seats,
       boardingGroup: traveler.boarding_group,

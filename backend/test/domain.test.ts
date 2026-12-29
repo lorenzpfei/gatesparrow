@@ -3,6 +3,7 @@ import { deliverUntilMs, expectedOutMs, normalize, delayMinutes, displayIdent, t
 import { currentBoardingAt, deriveState } from "../src/domain/state.ts";
 import { nextPollAt, pollInterval, shouldPollInbound } from "../src/domain/pollingPlan.ts";
 import { predictedDelayMinutes, withPreviousLeg } from "../src/domain/inbound.ts";
+import { aircraftLegs } from "../src/domain/aircraft.ts";
 import { estimateFor } from "../src/airlabs.ts";
 import { withAirLabsTimes } from "../src/tracker.ts";
 import { alertFor, diff, type Observation } from "../src/domain/diff.ts";
@@ -250,6 +251,18 @@ describe("inbound forecast", () => {
     const first = leg("FIRST", "NONE", "2026-06-15T03:00:00Z", "2026-06-15T04:00:00Z");
     const now = at("2026-06-15T06:00:00Z");
     expect(predictedDelayMinutes(flight, withPreviousLeg(next, first, 35, now), 35, now)).toBe(70);
+  });
+
+  it("lists the flights the aircraft still has to do before ours", () => {
+    const leg = (id: string, previous: string, out: string, arrival: string, off: string | null = null) =>
+      normalize({ ...gateChange[0]!.inbound!, fa_flight_id: id, inbound_fa_flight_id: previous, scheduled_out: out, estimated_out: out, actual_out: null, actual_off: off, actual_on: null, actual_in: null, scheduled_in: arrival, estimated_in: arrival });
+    const now = at("2026-06-15T06:00:00Z");
+    const first = leg("FIRST", "NONE", "2026-06-15T05:30:00Z", "2026-06-15T06:30:00Z", "2026-06-15T05:40:00Z");
+    const next = leg(flight.inboundFaFlightId!, "FIRST", "2026-06-15T06:10:00Z", "2026-06-15T07:10:00Z");
+    expect(aircraftLegs(flight, next, first, 35, now).map((entry) => [entry.status, entry.out.slice(11, 16), entry.in.slice(11, 16)])).toEqual([["airborne", "05:40", "06:30"], ["waiting", "07:05", "08:05"]]);
+    const flying = leg(flight.inboundFaFlightId!, "FIRST", "2026-06-15T06:10:00Z", "2026-06-15T07:10:00Z", "2026-06-15T06:12:00Z");
+    expect(aircraftLegs(flight, flying, first, 35, now).map((entry) => entry.status)).toEqual(["airborne"]);
+    expect(aircraftLegs(snap({ actual_out: "2026-06-15T08:05:00Z" }), next, first, 35, now)).toEqual([]);
   });
 
   it("ignores an inbound flight that is no longer the aircraft's previous leg", () => {

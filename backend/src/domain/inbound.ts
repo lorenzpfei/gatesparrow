@@ -2,7 +2,7 @@ import { departed, expectedInMs, expectedOutMs, isoToMs, type FlightSnapshot } f
 
 const MINUTE = 60_000;
 
-function arrivalMs(leg: FlightSnapshot, now: number): number | null {
+export function arrivalMs(leg: FlightSnapshot, now: number): number | null {
   const expectedIn = expectedInMs(leg);
   if (expectedIn === null || leg.actualIn) return expectedIn;
   if (departed(leg)) return Math.max(expectedIn, now);
