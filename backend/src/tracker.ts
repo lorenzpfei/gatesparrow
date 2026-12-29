@@ -238,18 +238,20 @@ export class Tracker {
       const traveler = travelers.get(userId) ?? NO_TRAVEL_DETAILS;
       const alert = alertWith(traveler.checked_bags);
       const own = activities.filter((activity) => activity.user_id === userId);
-      if (own.length === 0 && alert) sent = (await this.notify(userId, alert, expiresAt)) || sent;
+      const notified = alert !== null && (await this.notify(userId, alert, expiresAt));
+      const activityAlert = notified ? null : alert;
+      sent = notified || sent;
       const state = buildContentState(observation, previousGate, now, traveler);
       for (const activity of own) {
         if (isTerminal(observation.state)) {
           const dismissAt = observation.state === "done" ? now : null;
-          sent = (await this.pushToActivity(activity, endPayload(this.timestamp(activity, now), state, dismissAt, alert), 10, state, expiresAt)) || sent;
+          sent = (await this.pushToActivity(activity, endPayload(this.timestamp(activity, now), state, dismissAt, activityAlert), 10, state, expiresAt)) || sent;
           await this.sql`update live_activities set ended_at = now() where id = ${activity.id}`;
           continue;
         }
         const refreshDue = now - Number(activity.last_push_timestamp) * 1000 >= interval;
         if (!alert && !refreshDue && sameDisplay(activity.last_content_state, state)) continue;
-        const payload = updatePayload(this.timestamp(activity, now), state, staleAt(observation.snapshot, now, interval), alert);
+        const payload = updatePayload(this.timestamp(activity, now), state, staleAt(observation.snapshot, now, interval), activityAlert);
         sent = (await this.pushToActivity(activity, payload, alert || stateChanged ? 10 : 5, state, expiresAt)) || sent;
       }
     }
