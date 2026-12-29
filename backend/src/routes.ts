@@ -49,6 +49,8 @@ const candidate = (entered: string) => (f: AeroFlight) => {
 
 const searchWindowTooEarly = (date: string, now: number) => searchWindow(date, now).kind === "too_early";
 
+const travelerName = { type: ["string", "null"], maxLength: 60 } as const;
+
 const plannedObservation = (snapshot: FlightSnapshot, state: FlightState): Observation => ({
   snapshot,
   state,
@@ -178,6 +180,9 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       faFlightId: flight.fa_flight_id,
       state: observation?.state ?? flight.state,
       archived: flight.archived,
+      followed: flight.followed,
+      travelerName: flight.traveler_name,
+      pickup: flight.pickup,
       nextPollAt: flight.next_poll_at,
       snapshot: observation?.snapshot ?? null,
       attributes: observation ? buildAttributes(flight.id, flight.ident, observation.snapshot) : null,
@@ -198,7 +203,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
     };
   };
 
-  app.post<{ Body: { ident: string; date: string; faFlightId?: string; tripId?: number } }>(
+  app.post<{ Body: { ident: string; date: string; faFlightId?: string; tripId?: number; following?: { name: string | null } } }>(
     "/flights",
     {
       schema: {
@@ -210,6 +215,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
             date: { type: "string", format: "date" },
             faFlightId: { type: "string" },
             tripId: { type: "integer" },
+            following: { type: "object", required: ["name"], properties: { name: travelerName } },
           },
         },
       },
@@ -217,13 +223,21 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
     async (request, reply) => {
       if (!tracker.aero) return reply.code(503).send({ error: "aeroapi_not_configured" });
       const ident = request.body.ident.toUpperCase();
-      const { date, faFlightId } = request.body;
+      const { date, faFlightId, following } = request.body;
       const user = userId(request);
+      const name = following?.name?.trim() || null;
+      const alreadyAdded = async (flight: FlightRow) => {
+        if (!flight.followed || following) return present(flight, viewerId(request));
+        const [own] = await sql<FlightRow[]>`
+          update flights set followed = false, traveler_name = null, pickup = false, next_poll_at = least(next_poll_at, now()) where id = ${flight.id} returning *`;
+        await invalidateSchedule();
+        return present(own!, viewerId(request));
+      };
       const now = Date.now();
 
       if (isScheduleKey(faFlightId) || searchWindowTooEarly(date, now)) {
         const [existing] = await sql<FlightRow[]>`select * from flights where ident = ${ident} and flight_date = ${date} and user_id = ${user}`;
-        if (existing) return reply.code(200).send(await present(existing, viewerId(request)));
+        if (existing) return reply.code(200).send(await alreadyAdded(existing));
         const [cachedPlan] = isScheduleKey(faFlightId)
           ? await sql<{ payload: AeroFlight }[]>`select payload from lookup_cache where fa_flight_id = ${faFlightId!}`
           : [];
@@ -238,8 +252,8 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
         const searchableAt = window.kind === "too_early" ? window.searchableAt : now;
         const schedule = matches[0] ?? null;
         const [flight] = await sql<FlightRow[]>`
-          insert into flights (user_id, ident, flight_date, next_poll_at, schedule)
-          values (${user}, ${ident}, ${date}, ${new Date(searchableAt)}, ${schedule ? sql.json(schedule as never) : null})
+          insert into flights (user_id, ident, flight_date, next_poll_at, schedule, followed, traveler_name)
+          values (${user}, ${ident}, ${date}, ${new Date(searchableAt)}, ${schedule ? sql.json(schedule as never) : null}, ${!!following}, ${name})
           returning *`;
         await invalidateSchedule();
         return reply.code(201).send(await present(flight!, viewerId(request)));
@@ -266,11 +280,11 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       const raw = matches[0] ?? null;
       if (raw) {
         const [existing] = await sql<FlightRow[]>`select * from flights where fa_flight_id = ${raw.fa_flight_id} and user_id = ${user}`;
-        if (existing) return reply.code(200).send(await present(existing, viewerId(request)));
+        if (existing) return reply.code(200).send(await alreadyAdded(existing));
       }
       const [flight] = await sql<FlightRow[]>`
-        insert into flights (user_id, ident, flight_date, fa_flight_id, next_poll_at)
-        values (${user}, ${ident}, ${date}, ${raw?.fa_flight_id ?? null}, ${new Date(resolution.kind === "too_early" ? resolution.searchableAt : now)})
+        insert into flights (user_id, ident, flight_date, fa_flight_id, next_poll_at, followed, traveler_name)
+        values (${user}, ${ident}, ${date}, ${raw?.fa_flight_id ?? null}, ${new Date(resolution.kind === "too_early" ? resolution.searchableAt : now)}, ${!!following}, ${name})
         returning *`;
       if (raw) await tracker.ingest(flight!, raw, null, now);
       await invalidateSchedule();
@@ -281,7 +295,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
   app.get("/flights", async (request) => {
     const { owners, flightVisible } = await visibility(sql, viewerId(request));
     const flights = await sql<FlightRow[]>`
-      select * from flights where user_id = any(${owners}) and (not archived or flight_date >= current_date - 1)
+      select * from flights where user_id = any(${owners}) and (not followed or user_id = ${viewerId(request)}) and (not archived or flight_date >= current_date - 1)
       order by flight_date, id`;
     return Promise.all(flights.filter((f) => flightVisible(f.user_id, f.id, f.flight_date.toISOString().slice(0, 10))).map((f) => present(f, viewerId(request))));
   });
@@ -295,7 +309,7 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       left join lateral (
         select normalized from flight_snapshots where flight_id = f.id and kind = 'flight' order by fetched_at desc, id desc limit 1
       ) s on true
-      where f.user_id = any(${owners}) and f.archived and not f.replay
+      where f.user_id = any(${owners}) and f.archived and not f.replay and not f.followed
       order by f.flight_date desc, f.id desc`;
     return rows.flatMap((row) => {
       if (!flightVisible(row.user_id, row.id, row.flight_date.toISOString().slice(0, 10))) return [];
@@ -387,6 +401,18 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       const flight = await findFlight(request.params.id, userId(request));
       if (!flight) return reply.code(404).send({ error: "not_found" });
       const updated = await tracker.setManualBoarding(flight, request.body.boardingAt === null ? null : new Date(request.body.boardingAt), Date.now());
+      await invalidateSchedule();
+      return present(updated, viewerId(request));
+    },
+  );
+
+  app.put<{ Params: { id: number }; Body: { name: string | null; pickup: boolean } }>(
+    "/flights/:id/following",
+    { schema: { params: idParam, body: { type: "object", required: ["name", "pickup"], properties: { name: travelerName, pickup: { type: "boolean" } } } } },
+    async (request, reply) => {
+      const flight = await findFlight(request.params.id, userId(request));
+      if (!flight?.followed) return reply.code(404).send({ error: "not_found" });
+      const updated = await tracker.setFollowing(flight, request.body.name?.trim() || null, request.body.pickup, Date.now());
       await invalidateSchedule();
       return present(updated, viewerId(request));
     },

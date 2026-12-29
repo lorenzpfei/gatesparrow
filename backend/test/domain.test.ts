@@ -3,6 +3,7 @@ import { deliverUntilMs, expectedOutMs, normalize, delayMinutes, displayIdent, t
 import { currentBoardingAt, deriveState } from "../src/domain/state.ts";
 import { nextPollAt, pollInterval, shouldPollInbound } from "../src/domain/pollingPlan.ts";
 import { predictedDelayMinutes, withPreviousLeg } from "../src/domain/inbound.ts";
+import { followedPollAt } from "../src/domain/followed.ts";
 import { aircraftLegs } from "../src/domain/aircraft.ts";
 import { estimateFor } from "../src/airlabs.ts";
 import { withAirLabsTimes } from "../src/tracker.ts";
@@ -208,6 +209,27 @@ describe("new times from AirLabs", () => {
     expect(estimateFor(scheduled, flight)?.out).toEqual(late);
     expect(estimateFor(scheduled, { ...flight, dep_time_ts: seconds - 86_400 })).toBeNull();
     expect(estimateFor(scheduled, { ...flight, arr_iata: "XXX" })).toBeNull();
+  });
+});
+
+describe("flights of other people", () => {
+  const planned = snap({ actual_out: null });
+  const out = expectedOutMs(planned)!;
+
+  it("are checked rarely and still caught when they run late", () => {
+    const checks: number[] = [];
+    for (let now = out - 30 * HOUR; now < out + HOUR; ) {
+      now = followedPollAt(planned, "scheduled", now, false)!.getTime();
+      checks.push((now - out) / MINUTE);
+    }
+    expect(checks).toEqual([-1440, -180, -45, 20, 40, 60]);
+  });
+
+  it("are checked every five minutes around landing only when picking someone up", () => {
+    const flying = snap({ actual_out: null, actual_off: new Date(out + 10 * MINUTE).toISOString(), estimated_on: new Date(out + 3 * HOUR).toISOString(), actual_on: null, actual_in: null });
+    const now = out + 130 * MINUTE;
+    expect((followedPollAt(flying, "airborne", now, true)!.getTime() - now) / MINUTE).toBe(5);
+    expect((followedPollAt(flying, "airborne", now, false)!.getTime() - now) / MINUTE).toBe(10);
   });
 });
 

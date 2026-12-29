@@ -97,7 +97,7 @@ export async function flightWatchers(sql: Sql, flight: { id: number; user_id: nu
     select distinct s.member_user_id as id from trip_shares s
     join trips t on t.id = s.trip_id and t.deleted_at is null
     join flights f on f.user_id = t.user_id and f.flight_date between t.start_date and t.end_date and f.id <> all (t.excluded_flight_ids)
-    where f.id = ${flight.id} and not f.replay and s.revoked_at is null and s.member_user_id is not null`;
+    where f.id = ${flight.id} and not f.replay and not f.followed and s.revoked_at is null and s.member_user_id is not null`;
   return [flight.user_id, ...members.map((member) => member.id)];
 }
 
@@ -132,7 +132,7 @@ async function memberMayCall(sql: Sql, route: string, request: FastifyRequest, {
     return !!stay && scope.stayVisible(id!, day(stay.check_in), day(stay.check_out));
   };
   const flightInTrip = async () => {
-    const [flight] = await sql<{ flight_date: Date }[]>`select flight_date from flights where id = ${id ?? 0} and user_id = ${owner}`;
+    const [flight] = await sql<{ flight_date: Date }[]>`select flight_date from flights where id = ${id ?? 0} and user_id = ${owner} and not followed`;
     return !!flight && scope.flightVisible(id!, day(flight.flight_date));
   };
   const staysInRange = () => typeof body?.checkIn === "string" && typeof body.checkOut === "string" && body.checkIn <= scope.end && body.checkOut >= scope.start;

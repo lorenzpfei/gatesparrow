@@ -390,7 +390,7 @@ async function syncTrips(sql: Sql, user: number): Promise<void> {
       left join lateral (
         select normalized from flight_snapshots where flight_id = f.id and kind = 'flight' order by fetched_at desc, id desc limit 1
       ) s on true
-      where f.user_id = ${user} and not f.replay and f.state <> 'cancelled'`;
+      where f.user_id = ${user} and not f.replay and not f.followed and f.state <> 'cancelled'`;
     const stays = await tx<{ check_in: Date; check_out: Date; city: string | null }[]>`select check_in, check_out, city from stays where user_id = ${user}`;
     const items: TripItem[] = [
       ...flights.map((f) => ({ kind: "flight" as const, start: day(f.flight_date), end: day(f.flight_date), city: f.city })),

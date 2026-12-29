@@ -13,6 +13,7 @@ import { splitIdent } from "./airports/shared.ts";
 import { scheduledAsFlight, scheduleWindow } from "./domain/schedule.ts";
 import { nextPollAt, pollInterval, shouldPollInbound, POLL_INTERVALS, type BudgetLevel } from "./domain/pollingPlan.ts";
 import { aircraftLegs, type AircraftLeg } from "./domain/aircraft.ts";
+import { followedAlertFor, followedPollAt } from "./domain/followed.ts";
 import { fetchEstimate } from "./airlabs.ts";
 import { predictedDelayMinutes, withPreviousLeg } from "./domain/inbound.ts";
 import { alertFor, DELAY_ALERT_THRESHOLD_MINUTES, diff, isDelayExpected, type Alert, type FlightEvent, type Observation } from "./domain/diff.ts";
@@ -45,6 +46,9 @@ export type FlightRow = {
   airlabs_out: Date | null;
   airlabs_in: Date | null;
   airlabs_at: Date | null;
+  followed: boolean;
+  traveler_name: string | null;
+  pickup: boolean;
   airport_terminal: string | null;
   arrival_airport_flight_id: string | null;
   arrival_belt: string | null;
@@ -87,10 +91,11 @@ export const staleAt = (s: FlightSnapshot, now: number, interval: number): numbe
   return s.actualOff || out === null ? now + 2 * interval : Math.max(out, now) + 16 * MINUTE;
 };
 
-const inAirportWindow = (s: FlightSnapshot, now: number): boolean => inDepartureWindow(s, now) || inArrivalWindow(s, now);
+const inAirportWindow = (s: FlightSnapshot, flight: FlightRow, now: number): boolean =>
+  (!flight.followed && inDepartureWindow(s, now)) || ((!flight.followed || flight.pickup) && inArrivalWindow(s, now));
 
 const needsAirportRefresh = (s: FlightSnapshot, flight: FlightRow, now: number): boolean =>
-  ((inDepartureWindow(s, now) || inEarlyDepartureWindow(s, now)) && !hasLiveAirportData(flight, now)) || (inArrivalWindow(s, now) && !hasLiveArrivalData(flight, now));
+  flight.followed ? inAirportWindow(s, flight, now) && !hasLiveArrivalData(flight, now) : ((inDepartureWindow(s, now) || inEarlyDepartureWindow(s, now)) && !hasLiveAirportData(flight, now)) || (inArrivalWindow(s, now) && !hasLiveArrivalData(flight, now));
 
 export function withManualGate(s: FlightSnapshot, flight: Pick<FlightRow, "manual_gate" | "manual_gate_over">): FlightSnapshot {
   const hasNewerOfficialGate = s.gateOrigin !== null && s.gateOrigin !== flight.manual_gate_over;
@@ -185,6 +190,14 @@ export class Tracker {
     return updated!;
   }
 
+  async setFollowing(flight: FlightRow, name: string | null, pickup: boolean, now: number): Promise<FlightRow> {
+    const stored = await this.latestSnapshot(flight.id, "flight");
+    const nextPoll = stored && !flight.archived ? followedPollAt(stored, flight.state, now, pickup) : null;
+    const [updated] = await this.sql<FlightRow[]>`
+      update flights set traveler_name = ${name}, pickup = ${pickup}, next_poll_at = least(next_poll_at, ${nextPoll}) where id = ${flight.id} returning *`;
+    return updated!;
+  }
+
   async setManualBoarding(flight: FlightRow, boardingAt: Date | null, now: number): Promise<FlightRow> {
     const isAhead = boardingAt !== null && boardingAt.getTime() > now;
     const [updated] = await this.sql<FlightRow[]>`
@@ -230,7 +243,7 @@ export class Tracker {
   async ingest(flight: FlightRow, raw: AeroFlight, inboundRaw: AeroFlight | null, now: number, previousLegRaw: AeroFlight | null = null): Promise<void> {
     const fetched = normalize(raw);
     if (needsAirportRefresh(fetched, flight, now)) flight = await this.refreshAirportData(flight, fetched, now);
-    if (!fetched.terminalOrigin && !flight.airport_terminal && !fetched.actualOut && !fetched.cancelled) flight = await this.fetchAirportTerminal(flight, fetched);
+    if (!flight.followed && !fetched.terminalOrigin && !flight.airport_terminal && !fetched.actualOut && !fetched.cancelled) flight = await this.fetchAirportTerminal(flight, fetched);
     if (needsAirLabs(fetched, flight, now)) flight = await this.refreshAirLabs(flight, fetched, now);
     const official = withAirportData(fetched, flight, now);
     const snapshot = withManualGate(official, flight);
@@ -254,14 +267,15 @@ export class Tracker {
     };
 
     const events = diff(previous, next);
-    const alerts = (checkedBags: boolean | null) => alertFor(events, next, flight.alerted_delay_minutes, displayIdent(flight.ident, snapshot), checkedBags);
+    const alerts = (checkedBags: boolean | null) => alertsFor(flight, events, next, checkedBags);
     const { alertedEvents, alertedDelayMinutes } = previous ? alerts(null) : { alertedEvents: [], alertedDelayMinutes: next.delayMinutes };
 
     const { level } = await this.budget();
-    const plannedAt = flight.replay ? null : nextPollAt(snapshot, next.state, now, level);
+    const plannedAt = flight.replay || level === "exhausted" ? null
+      : flight.followed ? followedPollAt(snapshot, next.state, now, flight.pickup) : nextPollAt(snapshot, next.state, now, level);
     const pollAt = plannedAt && new Date(Math.min(
       plannedAt.getTime(),
-      inAirportWindow(snapshot, now) ? now + GATE_STATUS_INTERVAL_MS : Infinity,
+      inAirportWindow(snapshot, flight, now) ? now + GATE_STATUS_INTERVAL_MS : Infinity,
       next.boardingAt !== null && next.boardingAt > now ? next.boardingAt : Infinity,
     ));
 
@@ -334,7 +348,7 @@ export class Tracker {
     const s = observation.snapshot;
     const landing = isoToMs(s.estimatedOn) ?? isoToMs(s.scheduledOn);
     const arrival = s.actualOn !== null || (s.actualOff !== null && landing !== null && now >= landing - ARRIVAL_START_BEFORE_LANDING_MS);
-    if (!arrival && !this.inDepartureWindow(s, now)) return;
+    if (flight.followed ? !flight.pickup || !arrival : !arrival && !this.inDepartureWindow(s, now)) return;
     for (const userId of await flightWatchers(this.sql, flight)) {
       await this.maybeStartLiveActivityFor(userId, flight, observation, now, arrival ? "arrival" : "departure");
     }
@@ -441,7 +455,7 @@ export class Tracker {
       const [latest] = await this.sql<{ id: number; normalized: FlightSnapshot; fetched_at: Date }[]>`
         select id, normalized, fetched_at from flight_snapshots where flight_id = ${flight.id} and kind = 'flight'
         order by fetched_at desc, id desc limit 1`;
-      if (latest && inAirportWindow(latest.normalized, now)) {
+      if (latest && inAirportWindow(latest.normalized, flight, now)) {
         const before = flight;
         flight = await this.refreshAirportData(flight, latest.normalized, now);
         const aeroInterval = pollInterval(latest.normalized, flight.state, now, "ok") ?? POLL_INTERVALS.finalHour;
@@ -455,7 +469,7 @@ export class Tracker {
       }
       const snapshot = normalize(raw);
       const inbound = await this.latestSnapshot(flight.id, "inbound");
-      const inboundRaw = shouldPollInbound(snapshot, inbound, now) ? await this.sharedFlight(snapshot.inboundFaFlightId!, now) : null;
+      const inboundRaw = !flight.followed && shouldPollInbound(snapshot, inbound, now) ? await this.sharedFlight(snapshot.inboundFaFlightId!, now) : null;
       const previousLegId = inboundRaw && !departed(normalize(inboundRaw)) ? inboundRaw.inbound_fa_flight_id : null;
       const previousLegRaw = previousLegId ? await this.sharedFlight(previousLegId, now) : null;
       await this.ingest(flight, raw, inboundRaw, now, previousLegRaw);
@@ -534,7 +548,7 @@ export class Tracker {
     previous.delayExpected = before.delay_expected;
     previous.boardingStarted = before.boarding_alerted;
     const events = diff(previous, next);
-    const alerts = (checkedBags: boolean | null) => alertFor(events, next, flight.alerted_delay_minutes, displayIdent(flight.ident, next.snapshot), checkedBags);
+    const alerts = (checkedBags: boolean | null) => alertsFor(flight, events, next, checkedBags);
     const { alertedEvents, alertedDelayMinutes } = alerts(null);
     const eventIds = await this.sql.begin(async (tx) => {
       const ids = await insertEvents(tx, flight.id, events, alertedEvents);
@@ -614,6 +628,13 @@ export class Tracker {
     }
   }
 }
+
+const alertsFor = (flight: FlightRow, events: FlightEvent[], next: Observation, checkedBags: boolean | null) => {
+  const ident = displayIdent(flight.ident, next.snapshot);
+  return flight.followed
+    ? followedAlertFor(events, next, flight.alerted_delay_minutes, ident, flight.traveler_name)
+    : alertFor(events, next, flight.alerted_delay_minutes, ident, checkedBags);
+};
 
 async function insertEvents(sql: postgres.TransactionSql, flightId: number, events: FlightEvent[], alerted: FlightEvent[]): Promise<number[]> {
   const ids: number[] = [];

@@ -401,4 +401,12 @@ alter table flights add column airlabs_in timestamptz;
 alter table flights add column airlabs_at timestamptz;
 `,
   },
+  {
+    name: "029_followed_flights",
+    sql: `
+alter table flights add column followed boolean not null default false;
+alter table flights add column traveler_name text;
+alter table flights add column pickup boolean not null default false;
+`,
+  },
 ];
