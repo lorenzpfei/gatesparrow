@@ -123,7 +123,7 @@ All routes except `/health` and `/internal/tick` need `Authorization: Bearer $AP
 | `POST /shares/accept {token}` | Adds the trip of an invite link to the calling account; returns 409 if another account already used the link |
 | `GET /join/:token` | Public page that opens the app with an invite |
 | `POST /devices/push-to-start-token {token}` | |
-| `POST /devices/device-token {token}` | Regular APNs token for alerts when no Live Activity runs |
+| `POST /devices/device-token {token}` | Regular APNs token for alerts, used even while a Live Activity runs |
 | `POST /flights/:id/live-activity {activityId, pushToken}` | |
 | `POST /flights/:id/live-activity/end` | |
 
