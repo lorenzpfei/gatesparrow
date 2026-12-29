@@ -11,6 +11,7 @@ final class FlightStore {
     private(set) var trips: [Trip] = []
     private(set) var activities: [TripActivity] = []
     var pendingStayLink: PendingStayLink?
+    private(set) var tripTabEntries = 0
     private(set) var hasLoaded = false
     private(set) var hasLoadedPast = false
     private(set) var isOffline = false
@@ -171,12 +172,21 @@ final class FlightStore {
             ?? trips.filter { $0.startDate > today }.min { $0.startDate < $1.startDate }
     }
 
+    func enterTripTab() { tripTabEntries += 1 }
+
+    func tripName(for flight: Flight) -> String? {
+        guard !flight.isFollowed else { return nil }
+        return trips.first { trip in
+            trip.startDate <= flight.date && flight.date <= trip.endDate && trip.includes(ownerId: flight.ownerId, shared: flight.shared) && trip.excludedFlightIds?.contains(flight.id) != true
+        }?.displayName
+    }
+
     func contents(of trip: Trip, includingExcluded: Bool = false) -> TripContents {
         var seen = Set<Int>()
         let excludedFlights = includingExcluded ? [] : Set(trip.excludedFlightIds ?? [])
         let excludedStays = includingExcluded ? [] : Set(trip.excludedStayIds ?? [])
         let tripFlights = (flights + pastFlights)
-            .filter { seen.insert($0.id).inserted && trip.startDate <= $0.date && $0.date <= trip.endDate && $0.state != "cancelled" && trip.includes(ownerId: $0.ownerId, shared: $0.shared) && !excludedFlights.contains($0.id) }
+            .filter { !$0.isFollowed && seen.insert($0.id).inserted && trip.startDate <= $0.date && $0.date <= trip.endDate && $0.state != "cancelled" && trip.includes(ownerId: $0.ownerId, shared: $0.shared) && !excludedFlights.contains($0.id) }
             .sorted { ($0.presentation?.departure.display ?? .distantFuture) < ($1.presentation?.departure.display ?? .distantFuture) }
         let tripActivities = activities.filter { $0.tripId == trip.id }
         return TripContents(
@@ -270,7 +280,7 @@ final class FlightStore {
     }
 
     func startDueLiveActivities() {
-        for flight in flights where !hasLocalLiveActivity(for: flight) && !startedActivityFlightIds.contains(flight.id) {
+        for flight in flights where !flight.isFollowed && !hasLocalLiveActivity(for: flight) && !startedActivityFlightIds.contains(flight.id) {
             guard flight.presentation?.isLiveActivityDue(at: .now) == true else { continue }
             try? startLiveActivity(for: flight)
         }

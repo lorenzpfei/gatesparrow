@@ -21,8 +21,9 @@ private struct RowsPreview: View {
     var body: some View {
         List {
             ForEach(Array(flights.enumerated()), id: \.offset) { _, flight in
-                PresentationRow(flight: flight, originCity: AirportDirectory.airport(flight.attributes.originIata)?.city,
-                                destinationCity: AirportDirectory.airport(flight.attributes.destinationIata)?.city)
+                FlightSummaryRow(airlineCode: flight.airlineCode, ident: flight.attributes.ident,
+                                 origin: FlightStop(code: flight.attributes.originIata, city: AirportDirectory.airport(flight.attributes.originIata)?.city, time: flight.departure.display, timeZone: flight.departure.timeZone, color: flight.departure.tone.color),
+                                 destination: FlightStop(code: flight.attributes.destinationIata, city: AirportDirectory.airport(flight.attributes.destinationIata)?.city, time: flight.arrival.display, timeZone: flight.arrival.timeZone, color: flight.arrival.tone.color)) { EmptyView() }
             }
         }
     }

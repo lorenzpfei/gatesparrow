@@ -408,6 +408,7 @@ struct SeatSummary: View {
 
 struct FlightCard: View {
     let flight: FlightPresentation
+    var caption: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -415,8 +416,10 @@ struct FlightCard: View {
                 AirlineMark(code: flight.airlineCode)
                 Text(flight.attributes.ident).font(.subheadline.weight(.semibold)).fixedSize()
                 Spacer(minLength: 8)
-                if !flight.hasLeftGate, !flight.isCancelled {
+                if !flight.hasLeftGate, !flight.isCancelled, flight.state.seats != nil || flight.state.boardingGroup != nil {
                     SeatSummary(state: flight.state)
+                } else if let caption {
+                    Text(verbatim: caption).font(.caption).lineLimit(1).foregroundStyle(Palette.inkSecondary)
                 }
             }
             HStack(alignment: .center, spacing: 10) {

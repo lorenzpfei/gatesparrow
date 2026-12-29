@@ -107,14 +107,15 @@ struct APIClient {
         return try Self.decoder.decode(FlightLookup.self, from: await send("GET", "routes/lookup", query: components.percentEncodedQuery).0)
     }
 
-    func addFlight(ident: String, date: String, faFlightId: String? = nil, tripId: Int? = nil) async throws -> AddFlightResult {
+    func addFlight(ident: String, date: String, faFlightId: String? = nil, tripId: Int? = nil, following: Following? = nil) async throws -> AddFlightResult {
         struct Body: Encodable {
             var ident: String
             var date: String
             var faFlightId: String?
             var tripId: Int?
+            var following: Following?
         }
-        let body = Body(ident: ident, date: date, faFlightId: faFlightId, tripId: tripId)
+        let body = Body(ident: ident, date: date, faFlightId: faFlightId, tripId: tripId, following: following)
         let (data, status) = try await send("POST", "flights", body: body)
         if status == 300 {
             struct Candidates: Decodable { var candidates: [FlightCandidate] }
@@ -236,6 +237,10 @@ struct APIClient {
         return try Self.decoder.decode(Flight.self, from: await send("PATCH", "flights/\(flightId)", body: body).0)
     }
 
+    func setFollowing(flightId: Int, name: String?, pickup: Bool) async throws -> Flight {
+        try Self.decoder.decode(Flight.self, from: await send("PUT", "flights/\(flightId)/following", body: Following(name: name, pickup: pickup)).0)
+    }
+
     func setGate(flightId: Int, gate: String?) async throws -> Flight {
         struct Body: Encodable {
             var gate: String?
@@ -267,6 +272,19 @@ struct APIClient {
     func endLiveActivity(flightId: Int, activityId: String) async throws {
         _ = try await send("POST", "flights/\(flightId)/live-activity/end", body: ["activityId": activityId] as [String: String])
     }
+}
+
+struct Following: Encodable {
+    var name: String?
+    var pickup: Bool?
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(name, forKey: .name)
+        try container.encodeIfPresent(pickup, forKey: .pickup)
+    }
+
+    private enum CodingKeys: CodingKey { case name, pickup }
 }
 
 extension Data {

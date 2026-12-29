@@ -36,14 +36,18 @@ struct FlightDetailView: View {
                     if let flight {
                         if let p = flight.presentation {
                             headline(flight, p)
-                            JourneyCard(flight: flight, p: p, daylight: daylight(for: flight)) { isEditingSeats = true }
+                            JourneyCard(flight: flight, p: p, daylight: daylight(for: flight), editGate: flight.isFollowed ? nil : { isEditingSeats = true })
                             if p.isLateBeforeDeparture, let legs = flight.aircraftLegs, !legs.isEmpty {
                                 AircraftLegsCard(legs: legs, p: p)
                             }
                         } else {
                             Text("detail.pending \(flight.date)").foregroundStyle(Palette.inkSecondary)
                         }
-                        travelCard(flight)
+                        if flight.isFollowed {
+                            FollowingCard(flight: flight, onSaved: { self.flight = $0 }, onError: { errorMessage = $0 })
+                        } else {
+                            travelCard(flight)
+                        }
                         moreCard(flight)
                     }
                 }
@@ -111,7 +115,7 @@ struct FlightDetailView: View {
     }
 
     private func location(for flight: Flight) -> DeviceLocation? {
-        flight.presentation?.isTravelTime(at: .now) == true ? deviceLocation : nil
+        !flight.isFollowed && flight.presentation?.isTravelTime(at: .now) == true ? deviceLocation : nil
     }
 
     private func load() async {
@@ -141,7 +145,7 @@ struct FlightDetailView: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
                 AirlineMark(code: p.airlineCode, size: 18)
-                Text(verbatim: [AirlineDirectory.name(for: p.airlineCode), p.attributes.ident].compactMap { $0 }.joined(separator: " "))
+                Text(verbatim: [flight.isFollowed ? flight.travelerName : nil, [AirlineDirectory.name(for: p.airlineCode), p.attributes.ident].compactMap { $0 }.joined(separator: " ")].compactMap { $0 }.joined(separator: " · "))
             }
             .font(.subheadline)
             .foregroundStyle(Palette.inkSecondary)
@@ -318,17 +322,17 @@ private struct JourneyCard: View {
     let flight: Flight
     let p: FlightPresentation
     let daylight: Daylight?
-    let editGate: () -> Void
+    let editGate: (() -> Void)?
     @ScaledMetric(relativeTo: .body) private var timeWidth: CGFloat = 58
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button(action: editGate) {
+            Button { editGate?() } label: {
                 stop(times: p.departure, isReached: p.hasLeftGate, city: flight.snapshot?.origin?.city ?? p.attributes.originIata, details: departureDetails, sign: departureSign)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .allowsHitTesting(!p.hasLeftGate && !p.isCancelled)
+            .allowsHitTesting(editGate != nil && !p.hasLeftGate && !p.isCancelled)
             HStack(spacing: 12) {
                 Color.clear.frame(width: timeWidth, height: 1)
                 Rectangle().fill(Color(.separator)).frame(width: 1.5).frame(width: 9)
@@ -418,6 +422,76 @@ private struct JourneyCard: View {
     private func joined(_ parts: [String?]) -> Text? {
         let known = parts.compactMap { $0 }
         return known.isEmpty ? nil : Text(verbatim: known.joined(separator: " · "))
+    }
+}
+
+private struct FollowingCard: View {
+    let flight: Flight
+    let onSaved: (Flight) -> Void
+    let onError: (String) -> Void
+    @Environment(FlightStore.self) private var store
+    @State private var name: String
+    @State private var pickup: Bool
+    @FocusState private var isEditingName: Bool
+
+    init(flight: Flight, onSaved: @escaping (Flight) -> Void, onError: @escaping (String) -> Void) {
+        self.flight = flight
+        self.onSaved = onSaved
+        self.onError = onError
+        _name = State(initialValue: flight.travelerName ?? "")
+        _pickup = State(initialValue: flight.pickup == true)
+    }
+
+    private var canPickUp: Bool {
+        guard let p = flight.presentation else { return !flight.archived }
+        return !flight.archived && !p.hasLanded && !p.isCancelled
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Text("follow.name")
+                TextField("follow.name_optional", text: $name)
+                    .multilineTextAlignment(.trailing)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .focused($isEditingName)
+            }
+            .frame(minHeight: 46)
+            if canPickUp {
+                Divider()
+                Toggle(isOn: $pickup) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("follow.pickup")
+                        Text("follow.pickup_footer").font(.footnote).foregroundStyle(Palette.inkSecondary)
+                    }
+                }
+                .padding(.vertical, 10)
+            }
+        }
+        .detailCard()
+        .onChange(of: isEditingName) { _, isEditing in
+            if !isEditing, trimmedName != flight.travelerName { save() }
+        }
+        .onChange(of: pickup) { _, value in
+            if value != (flight.pickup == true) { save() }
+        }
+    }
+
+    private var trimmedName: String? { name.trimmingCharacters(in: .whitespaces).nilIfEmpty }
+
+    private func save() {
+        guard let client = store.client else { return }
+        Task {
+            do {
+                onSaved(try await client.setFollowing(flightId: flight.id, name: trimmedName, pickup: pickup))
+                await store.refresh()
+            } catch {
+                pickup = flight.pickup == true
+                onError(error.localizedDescription)
+            }
+        }
     }
 }
 

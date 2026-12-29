@@ -48,6 +48,12 @@ struct Flight: Decodable, Identifiable {
     var distanceKm: Double?
     var source: DataSource?
     var aircraftLegs: [AircraftLeg]?
+    var followed: Bool?
+    var travelerName: String?
+    var pickup: Bool?
+
+    var isFollowed: Bool { followed == true }
+    var sortDate: Date { presentation?.departure.display ?? StayDay.date(date) ?? .distantFuture }
 
     struct DataSource: Decodable {
         var provider: String

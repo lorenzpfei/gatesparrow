@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 struct GateSparrowApp: App {
     @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @Environment(\.scenePhase) private var scenePhase
+    @State private var wasInBackground = false
 
     var body: some Scene {
         WindowGroup {
@@ -43,7 +44,12 @@ struct GateSparrowApp: App {
                 .tint(Palette.accent)
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background { wasInBackground = true }
             guard phase == .active else { return }
+            if wasInBackground {
+                wasInBackground = false
+                appDelegate.store.enterTripTab()
+            }
             appDelegate.store.takeSharedStayLink()
             Task {
                 await appDelegate.store.refresh()
@@ -54,17 +60,26 @@ struct GateSparrowApp: App {
     }
 }
 
+private enum RootTab {
+    case trip, flights, stays, past
+}
+
 private struct RootView: View {
+    @State private var tab = RootTab.trip
     @Environment(FlightStore.self) private var store
     @State private var pendingJoin: JoinLink?
     @State private var joinError: String?
 
     var body: some View {
         @Bindable var store = store
-        TabView {
-            Tab("trip.tab", systemImage: "suitcase") { TripTab() }
-            Tab("list.title", systemImage: "ticket") { FlightListView() }
-            Tab("past.tab", systemImage: "clock.arrow.circlepath") { PastFlightsView() }
+        TabView(selection: $tab) {
+            Tab("trip.tab", systemImage: "suitcase", value: .trip) { TripTab() }
+            Tab("flights.title", systemImage: "airplane", value: .flights) { FlightListView() }
+            Tab("stays.title", systemImage: "bed.double", value: .stays) { StayListView() }
+            Tab("past.tab", systemImage: "clock.arrow.circlepath", value: .past) { PastFlightsView() }
+        }
+        .onChange(of: tab) { _, tab in
+            if tab == .trip { store.enterTripTab() }
         }
         .onOpenURL { url in
             guard let link = JoinLink(url) else { return }

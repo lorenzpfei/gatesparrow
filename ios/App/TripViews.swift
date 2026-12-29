@@ -397,6 +397,10 @@ struct TripTimelineView: View {
                     await Task.yield()
                     proxy.scrollTo(target, anchor: .top)
                 }
+                .onChange(of: store.tripTabEntries) {
+                    guard timeline.todayInTrip, let target = timeline.scrollTarget.map(layout.anchor(for:)) else { return }
+                    proxy.scrollTo(target, anchor: .top)
+                }
                 .task(id: timeline.legs) {
                     await TravelTimes.shared.request(timeline.legs)
                 }

@@ -11,6 +11,7 @@ struct AddFlightView: View {
     private enum Chip { case origin, destination, date }
 
     var tripId: Int?
+    var canFollow = false
     @Environment(FlightStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var ident = ""
@@ -29,6 +30,8 @@ struct AddFlightView: View {
     @State private var showsDatePicker = false
     @State private var suggestions: [Airline] = []
     @State private var airportSuggestions: [AirportInfo] = []
+    @State private var isFollowing = false
+    @State private var travelerName = ""
     @FocusState private var identFocused: Bool
 
     private var stage: Stage {
@@ -159,6 +162,22 @@ struct AddFlightView: View {
                     DatePicker("add.date", selection: $date, displayedComponents: .date).labelsHidden()
                 }
             }
+            if canFollow, stage == .start || stage == .routeResults {
+                Picker("follow.who", selection: $isFollowing) {
+                    Text("follow.me").tag(false)
+                    Text("follow.someone").tag(true)
+                }
+                .pickerStyle(.segmented)
+                if isFollowing {
+                    TextField("follow.name_optional", text: $travelerName)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        .padding(.horizontal, 14)
+                        .frame(height: 44)
+                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    Text("follow.footer").font(.footnote).foregroundStyle(Palette.inkSecondary)
+                }
+            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 24)
@@ -251,11 +270,13 @@ struct AddFlightView: View {
                     moreRow("add.by_route", symbol: "point.topleft.down.to.point.bottomright.curvepath")
                 }
                 .tint(.primary)
-                NavigationLink(value: AddStep.calendar) {
-                    moreRow("add.from_calendar", symbol: "calendar.badge.plus")
-                }
-                NavigationLink(value: AddStep.stay) {
-                    moreRow("add.stay", symbol: "bed.double")
+                if !isFollowing {
+                    NavigationLink(value: AddStep.calendar) {
+                        moreRow("add.from_calendar", symbol: "calendar.badge.plus")
+                    }
+                    NavigationLink(value: AddStep.stay) {
+                        moreRow("add.stay", symbol: "bed.double")
+                    }
                 }
             }
         }
@@ -506,9 +527,9 @@ struct AddFlightView: View {
         addingId = faFlightId ?? ""
         defer { addingId = nil }
         do {
-            let result = try await client.addFlight(ident: ident, date: date, faFlightId: faFlightId, tripId: tripId)
+            let result = try await client.addFlight(ident: ident, date: date, faFlightId: faFlightId, tripId: tripId, following: isFollowing ? Following(name: travelerName.trimmingCharacters(in: .whitespaces).nilIfEmpty) : nil)
             await store.refresh()
-            guard case .added(let flight) = result else { return dismiss() }
+            guard case .added(let flight) = result, !flight.isFollowed else { return dismiss() }
             addedFlight = flight
             path.append(.trip)
         } catch {

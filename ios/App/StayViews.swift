@@ -222,7 +222,7 @@ struct StayEditorView: View {
 
     private var tripFlights: [Flight] {
         if let trip = store.trips.first(where: { $0.id == tripId }) { return store.contents(of: trip).flights }
-        return (store.flights + store.pastFlights).filter { $0.shared != true && $0.state != "cancelled" }
+        return (store.flights + store.pastFlights).filter { $0.shared != true && !$0.isFollowed && $0.state != "cancelled" }
     }
 
     private func save(confirmed: Bool = false) async {
