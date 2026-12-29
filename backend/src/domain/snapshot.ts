@@ -197,3 +197,10 @@ export function displayIdent(entered: string, s: FlightSnapshot): string {
 }
 
 export { ms as isoToMs };
+
+const DELIVERABLE_AFTER_DEPARTURE_MS = 3 * 3600_000;
+
+export function deliverUntilMs(s: FlightSnapshot, now: number): number {
+  const out = expectedOutMs(s);
+  return !s.actualOut && out !== null && out > now ? out : now + DELIVERABLE_AFTER_DEPARTURE_MS;
+}

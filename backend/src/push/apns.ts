@@ -16,6 +16,7 @@ export type PushRequest = {
   pushType: "liveactivity" | "alert" | "background";
   priority: 5 | 10;
   payload: unknown;
+  expiresAtMs?: number;
 };
 
 export type PushResult = { status: number; reason: string | null };
@@ -65,7 +66,7 @@ export class Apns {
       "apns-push-type": request.pushType,
       "apns-topic": topic,
       "apns-priority": String(request.priority),
-      "apns-expiration": "0",
+      "apns-expiration": String(Math.floor((request.expiresAtMs ?? 0) / 1000)),
       "content-type": "application/json",
     });
 

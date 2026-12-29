@@ -370,4 +370,13 @@ update api_usage set cost_usd = 0 where status >= 400;
 delete from notifications_sent where key = 'budget_exhausted:2026-12';
 `,
   },
+  {
+    name: "025_retry_starts_until_shown",
+    sql: `
+alter table live_activity_starts rename column retried to settled;
+update live_activity_starts s set settled = exists (
+  select 1 from live_activities a where a.flight_id = s.flight_id and a.user_id = s.user_id and a.started_at >= s.sent_at - interval '1 minute'
+);
+`,
+  },
 ];

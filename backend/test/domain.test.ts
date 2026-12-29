@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalize, delayMinutes, displayIdent, type AeroFlight } from "../src/domain/snapshot.ts";
+import { deliverUntilMs, expectedOutMs, normalize, delayMinutes, displayIdent, type AeroFlight } from "../src/domain/snapshot.ts";
 import { deriveState } from "../src/domain/state.ts";
 import { nextPollAt, pollInterval, shouldPollInbound } from "../src/domain/pollingPlan.ts";
 import { predictedDelayMinutes } from "../src/domain/inbound.ts";
@@ -158,6 +158,15 @@ describe("polling plan", () => {
     const arrived = normalize(gateChange[1]!.inbound!);
     expect(shouldPollInbound(snap(), arrived, out - 60 * MINUTE)).toBe(false);
     expect(shouldPollInbound(snap({ inbound_fa_flight_id: "OTHER-1" }), arrived, out - 60 * MINUTE)).toBe(true);
+  });
+});
+
+describe("push delivery", () => {
+  it("keeps a push deliverable until departure for a phone that is offline overnight", () => {
+    const flight = snap({ actual_out: null });
+    const out = expectedOutMs(flight)!;
+    expect(deliverUntilMs(flight, out - 12 * HOUR)).toBe(out);
+    expect(deliverUntilMs(flight, out + HOUR)).toBeGreaterThan(out + HOUR);
   });
 });
 
