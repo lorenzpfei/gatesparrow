@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { deliverUntilMs, expectedOutMs, normalize, delayMinutes, displayIdent, type AeroFlight } from "../src/domain/snapshot.ts";
 import { deriveState } from "../src/domain/state.ts";
 import { nextPollAt, pollInterval, shouldPollInbound } from "../src/domain/pollingPlan.ts";
-import { predictedDelayMinutes } from "../src/domain/inbound.ts";
+import { predictedDelayMinutes, withPreviousLeg } from "../src/domain/inbound.ts";
 import { alertFor, diff, type Observation } from "../src/domain/diff.ts";
 import { loadScenario, materialize } from "../src/replay.ts";
 
@@ -22,7 +22,8 @@ const observe = (flight: AeroFlight, now: number, inbound: AeroFlight | null = n
     state: deriveState(snapshot, now),
     gateStatus: null,
     delayMinutes: delayMinutes(snapshot),
-    predictedDelayMinutes: predictedDelayMinutes(snapshot, inbound ? normalize(inbound) : null, 35),
+    predictedDelayMinutes: predictedDelayMinutes(snapshot, inbound ? normalize(inbound) : null, 35, now),
+    delayExpected: false,
   };
 };
 
@@ -161,6 +162,13 @@ describe("polling plan", () => {
   });
 });
 
+describe("delay without a new time", () => {
+  it("does not claim boarding while the airport reports a delay the airline has not timed", () => {
+    const almostOut = expectedOutMs(snap({ actual_out: null }))! - 10 * MINUTE;
+    expect(deriveState(snap({ actual_out: null }), almostOut, null, true)).toBe("scheduled");
+  });
+});
+
 describe("push delivery", () => {
   it("keeps a push deliverable until departure for a phone that is offline overnight", () => {
     const flight = snap({ actual_out: null });
@@ -172,27 +180,43 @@ describe("push delivery", () => {
 
 describe("inbound forecast", () => {
   const flight = snap();
+  const early = at("2026-06-15T04:00:00Z");
   const inbound = (estimatedIn: string) => normalize({ ...gateChange[0]!.inbound!, estimated_in: estimatedIn });
 
   it("predicts a delay when the inbound aircraft plus turnaround is later than our departure", () => {
-    expect(predictedDelayMinutes(flight, inbound("2026-06-15T07:40:00Z"), 35)).toBe(15);
+    expect(predictedDelayMinutes(flight, inbound("2026-06-15T07:40:00Z"), 35, early)).toBe(15);
   });
 
   it("predicts nothing when the turnaround fits", () => {
-    expect(predictedDelayMinutes(flight, inbound("2026-06-15T07:25:00Z"), 35)).toBeNull();
+    expect(predictedDelayMinutes(flight, inbound("2026-06-15T07:25:00Z"), 35, early)).toBeNull();
   });
 
   it("predicts nothing once the airline's own estimate already covers the late inbound", () => {
     const airlineDelayed = snap({ estimated_out: "2026-06-15T08:30:00Z" });
-    expect(predictedDelayMinutes(airlineDelayed, inbound("2026-06-15T07:40:00Z"), 35)).toBeNull();
+    expect(predictedDelayMinutes(airlineDelayed, inbound("2026-06-15T07:40:00Z"), 35, early)).toBeNull();
+  });
+
+  it("moves the forecast along while the aircraft is overdue at its origin", () => {
+    const waiting = normalize({ ...gateChange[0]!.inbound!, scheduled_out: "2026-06-15T06:00:00Z", estimated_out: "2026-06-15T06:00:00Z", actual_out: null, actual_off: null, actual_on: null, actual_in: null, scheduled_in: "2026-06-15T07:00:00Z", estimated_in: "2026-06-15T07:00:00Z" });
+    expect(predictedDelayMinutes(flight, waiting, 35, at("2026-06-15T05:50:00Z"))).toBeNull();
+    expect(predictedDelayMinutes(flight, waiting, 35, at("2026-06-15T07:00:00Z"))).toBe(35);
+  });
+
+  it("carries a delay over from the flight before the inbound", () => {
+    const leg = (id: string, previous: string, out: string, arrival: string) =>
+      normalize({ ...gateChange[0]!.inbound!, fa_flight_id: id, inbound_fa_flight_id: previous, scheduled_out: out, estimated_out: out, actual_out: null, actual_off: null, actual_on: null, actual_in: null, scheduled_in: arrival, estimated_in: arrival });
+    const next = leg(flight.inboundFaFlightId!, "FIRST", "2026-06-15T06:00:00Z", "2026-06-15T07:00:00Z");
+    const first = leg("FIRST", "NONE", "2026-06-15T03:00:00Z", "2026-06-15T04:00:00Z");
+    const now = at("2026-06-15T06:00:00Z");
+    expect(predictedDelayMinutes(flight, withPreviousLeg(next, first, 35, now), 35, now)).toBe(70);
   });
 
   it("ignores an inbound flight that is no longer the aircraft's previous leg", () => {
-    expect(predictedDelayMinutes(snap({ inbound_fa_flight_id: "OTHER-1" }), inbound("2026-06-15T07:40:00Z"), 35)).toBeNull();
+    expect(predictedDelayMinutes(snap({ inbound_fa_flight_id: "OTHER-1" }), inbound("2026-06-15T07:40:00Z"), 35, early)).toBeNull();
   });
 
   it("stops forecasting once we have left the gate", () => {
-    expect(predictedDelayMinutes(snap({ actual_out: "2026-06-15T08:05:00Z" }), inbound("2026-06-15T07:40:00Z"), 35)).toBeNull();
+    expect(predictedDelayMinutes(snap({ actual_out: "2026-06-15T08:05:00Z" }), inbound("2026-06-15T07:40:00Z"), 35, early)).toBeNull();
   });
 });
 
@@ -267,7 +291,7 @@ describe("diff and alerts", () => {
   });
 
   it("emits a forecast event when the inbound forecast changes", () => {
-    const lateInbound = { ...gateChange[0]!.inbound!, estimated_in: "2026-06-15T07:50:00Z" };
+    const lateInbound = { ...gateChange[0]!.inbound!, actual_out: "2026-06-15T06:00:00Z", estimated_in: "2026-06-15T07:50:00Z" };
     const events = diff(observe(base, now), observe(base, now, lateInbound));
     expect(events).toContainEqual({ type: "predicted_delay_changed", oldValue: null, newValue: 25 });
   });

@@ -1,7 +1,7 @@
 import type { FlightSnapshot } from "../domain/snapshot.ts";
 import type { GateStatus } from "../domain/state.ts";
 
-export type DepartureData = { id: string; status: GateStatus | null; gate: string | null };
+export type DepartureData = { id: string; status: GateStatus | null; gate: string | null; delayed?: boolean };
 export type ArrivalData = { id: string; belt: string | null; exit: string | null; baggageDelivering: boolean };
 
 export type AirportSource = {

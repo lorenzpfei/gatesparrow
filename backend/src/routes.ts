@@ -55,6 +55,7 @@ const plannedObservation = (snapshot: FlightSnapshot, state: FlightState): Obser
   gateStatus: null,
   delayMinutes: delayMinutes(snapshot),
   predictedDelayMinutes: null,
+  delayExpected: false,
 });
 
 const lookupQuery = {

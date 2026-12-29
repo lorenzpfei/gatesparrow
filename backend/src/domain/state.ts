@@ -31,7 +31,7 @@ export function doneAt(s: FlightSnapshot): number | null {
   return actualOn === null ? null : actualOn + DONE_AFTER_ON_MS;
 }
 
-export function deriveState(s: FlightSnapshot, now: number, gateStatus: GateStatus | null = null): FlightState {
+export function deriveState(s: FlightSnapshot, now: number, gateStatus: GateStatus | null = null, isDelayedWithoutTime = false): FlightState {
   const done = doneAt(s);
   if (done !== null && now >= done) return "done";
   if (s.cancelled) return "cancelled";
@@ -41,6 +41,7 @@ export function deriveState(s: FlightSnapshot, now: number, gateStatus: GateStat
   if (s.actualOff) return "airborne";
   if (s.actualOut) return "departed";
   if (gateStatus) return gateStatus;
+  if (isDelayedWithoutTime) return "scheduled";
   const out = expectedOutMs(s);
   if (out !== null && now >= out - GATE_CLOSES_MS) return "gate_closed";
   if (out !== null && now >= out - BOARDING_STARTS_MS) return "boarding";

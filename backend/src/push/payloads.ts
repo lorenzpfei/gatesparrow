@@ -5,7 +5,7 @@ const ALERT_SOUND = "default";
 
 const localizedAlert = (alert: Alert) => ({
   title: { "loc-key": `${alert.key}.title`, "loc-args": alert.args },
-  body: { "loc-key": `${alert.key}.body`, "loc-args": alert.args },
+  body: alert.titleOnly ? "" : { "loc-key": `${alert.key}.body`, "loc-args": alert.args },
   sound: ALERT_SOUND,
 });
 
@@ -53,7 +53,7 @@ export function endPayload(timestamp: number, state: ContentState | null, dismis
 export function notificationPayload(alert: Alert) {
   return {
     aps: {
-      alert: { "title-loc-key": `${alert.key}.title`, "title-loc-args": alert.args, "loc-key": `${alert.key}.body`, "loc-args": alert.args },
+      alert: { "title-loc-key": `${alert.key}.title`, "title-loc-args": alert.args, ...(alert.titleOnly ? {} : { "loc-key": `${alert.key}.body`, "loc-args": alert.args }) },
       sound: ALERT_SOUND,
       "interruption-level": "time-sensitive",
     },

@@ -31,7 +31,7 @@ function source(load: Board, directions: Direction[]): AirportSource {
     gateDayAhead: true,
     async departure(idents, _knownId, s) {
       const found = await find("departures", idents, s, s.scheduledOut);
-      return found ? { id: found.id, status: gateStatus(found.entry.status), gate: found.entry.gate?.trim() || null } : null;
+      return found ? { id: found.id, status: gateStatus(found.entry.status), gate: found.entry.gate?.trim() || null, delayed: /delay/i.test(found.entry.status) } : null;
     },
     ...(directions.includes("arrivals") && {
       async arrival(idents: string[], _knownId: string | null, s: FlightSnapshot) {

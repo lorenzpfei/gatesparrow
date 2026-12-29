@@ -13,6 +13,8 @@ const gateStatuses: Record<string, GateStatus> = {
   OPE: "departed",
 };
 
+const DELAYED = "RET";
+
 type Row = { number: string; date: string; minutes: number; gate: string | null; belt: string | null; remark: string };
 
 const decode = (text: string) => text.replace(/&oacute;/g, "ó").replace(/&amp;/g, "&").trim();
@@ -60,7 +62,7 @@ export function gap(iata: string): AirportSource {
     gateDayAhead: true,
     async departure(idents: string[], knownId: string | null, s: FlightSnapshot) {
       const found = await findRow(iata, "S", idents, knownId, s.scheduledOut, s.origin?.timeZone ?? null);
-      return found && { id: found.id, status: gateStatuses[found.row.remark] ?? null, gate: found.row.gate };
+      return found && { id: found.id, status: gateStatuses[found.row.remark] ?? null, gate: found.row.gate, delayed: found.row.remark === DELAYED };
     },
     async arrival(idents: string[], knownId: string | null, s: FlightSnapshot) {
       const found = await findRow(iata, "L", idents, knownId, s.scheduledIn, s.destination?.timeZone ?? null);

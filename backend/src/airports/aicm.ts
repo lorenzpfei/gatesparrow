@@ -12,6 +12,8 @@ const gateStatuses: Record<string, GateStatus> = {
   CERRADO: "gate_closed",
 };
 
+const DELAYED = "DEMORADO";
+
 const rowPattern = /<tr><td><img[^>]*\/><\/td><td>([^<]*)<\/td><td>\s*(\d{2}):(\d{2})<\/td><td[^>]*>[^<]*<\/td><td>[^<]*<\/td><td>([^<]*)<\/td><td><div[^>]*>([^<]*)<\/div><\/td><\/tr>/g;
 
 async function fetchPages(query: string): Promise<string[]> {
@@ -40,7 +42,7 @@ export const aicm: AirportSource = {
         for (const [, code, hours, minutes, gate, status] of html.matchAll(rowPattern)) {
           const flight = code!.trim();
           if (!wanted.has(flight) || minutesApart(Number(hours) * 60 + Number(minutes), local.minutes) > MAX_MINUTES_APART) continue;
-          return { id: flight, status: gateStatuses[status!.trim()] ?? null, gate: gate!.trim() || null };
+          return { id: flight, status: gateStatuses[status!.trim()] ?? null, gate: gate!.trim() || null, delayed: status!.trim() === DELAYED };
         }
       }
     }

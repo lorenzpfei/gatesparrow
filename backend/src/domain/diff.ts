@@ -7,6 +7,7 @@ export type Observation = {
   gateStatus: GateStatus | null;
   delayMinutes: number;
   predictedDelayMinutes: number | null;
+  delayExpected: boolean;
 };
 
 export type EventType =
@@ -20,6 +21,7 @@ export type EventType =
   | "baggage_delivery_started"
   | "delay_changed"
   | "predicted_delay_changed"
+  | "delay_expected"
   | "inbound_changed"
   | "cancelled"
   | "diverted";
@@ -53,6 +55,7 @@ export function diff(prev: Observation | null, next: Observation): FlightEvent[]
   }
   push("delay_changed", prev.delayMinutes, next.delayMinutes);
   push("predicted_delay_changed", prev.predictedDelayMinutes, next.predictedDelayMinutes);
+  if (next.delayExpected && !prev.delayExpected) push("delay_expected", false, true);
   if (next.snapshot.baggageDelivering && !prev.snapshot.baggageDelivering) push("baggage_delivery_started", false, true);
   if (next.snapshot.cancelled && !prev.snapshot.cancelled) push("cancelled", false, true);
   if (next.snapshot.diverted && !prev.snapshot.diverted) push("diverted", false, true);
@@ -61,7 +64,10 @@ export function diff(prev: Observation | null, next: Observation): FlightEvent[]
 
 export const DELAY_ALERT_THRESHOLD_MINUTES = 15;
 
-export type Alert = { key: string; args: string[] };
+export const isDelayExpected = (airportDelayed: boolean, predictedDelayMinutes: number | null): boolean =>
+  airportDelayed || (predictedDelayMinutes ?? 0) >= DELAY_ALERT_THRESHOLD_MINUTES;
+
+export type Alert = { key: string; args: string[]; titleOnly?: true };
 
 export function alertFor(
   events: FlightEvent[],
@@ -105,6 +111,11 @@ export function alertFor(
           delayBaseline = next.delayMinutes;
           const key = next.delayMinutes >= DELAY_ALERT_THRESHOLD_MINUTES ? "alert.delayed" : "alert.delay_recovered";
           candidates.push({ event, alert: { key, args: [ident, String(next.delayMinutes)] } });
+        }
+        break;
+      case "delay_expected":
+        if (Math.max(next.delayMinutes, alertedDelayMinutes) < DELAY_ALERT_THRESHOLD_MINUTES) {
+          candidates.push({ event, alert: { key: "alert.delayed", args: [ident], titleOnly: true } });
         }
         break;
       default:

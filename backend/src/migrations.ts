@@ -379,4 +379,11 @@ update live_activity_starts s set settled = exists (
 );
 `,
   },
+  {
+    name: "026_expected_delays",
+    sql: `
+alter table flights add column airport_delayed boolean not null default false;
+alter table flights add column delay_expected boolean not null default false;
+`,
+  },
 ];
