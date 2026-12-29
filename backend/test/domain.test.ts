@@ -3,6 +3,8 @@ import { deliverUntilMs, expectedOutMs, normalize, delayMinutes, displayIdent, t
 import { currentBoardingAt, deriveState } from "../src/domain/state.ts";
 import { nextPollAt, pollInterval, shouldPollInbound } from "../src/domain/pollingPlan.ts";
 import { predictedDelayMinutes, withPreviousLeg } from "../src/domain/inbound.ts";
+import { estimateFor } from "../src/airlabs.ts";
+import { withAirLabsTimes } from "../src/tracker.ts";
 import { alertFor, diff, type Observation } from "../src/domain/diff.ts";
 import { loadScenario, materialize } from "../src/replay.ts";
 
@@ -186,6 +188,25 @@ describe("boarding time entered by hand", () => {
     const delayed = snap({ actual_out: null, estimated_out: new Date(out + 2 * HOUR).toISOString() });
     expect(currentBoardingAt(flight, entered)).toBe(entered.getTime());
     expect(currentBoardingAt(delayed, entered)).toBeNull();
+  });
+});
+
+describe("new times from AirLabs", () => {
+  const scheduled = snap({ actual_out: null, estimated_out: base.scheduled_out });
+  const late = new Date(Date.parse(scheduled.scheduledOut!) + 128 * MINUTE);
+
+  it("fill in only while FlightAware still reports the scheduled departure", () => {
+    expect(delayMinutes(withAirLabsTimes(scheduled, { airlabs_out: late, airlabs_in: null }))).toBe(128);
+    const ownTime = snap({ actual_out: null, estimated_out: new Date(late.getTime() + 20 * MINUTE).toISOString() });
+    expect(withAirLabsTimes(ownTime, { airlabs_out: late, airlabs_in: null })).toEqual(ownTime);
+  });
+
+  it("are ignored when they belong to the same flight number on another day or route", () => {
+    const seconds = Date.parse(scheduled.scheduledOut!) / 1000;
+    const flight = { dep_iata: scheduled.origin!.iata!, arr_iata: scheduled.destination!.iata!, dep_time_ts: seconds, dep_estimated_ts: seconds + 7680 };
+    expect(estimateFor(scheduled, flight)?.out).toEqual(late);
+    expect(estimateFor(scheduled, { ...flight, dep_time_ts: seconds - 86_400 })).toBeNull();
+    expect(estimateFor(scheduled, { ...flight, arr_iata: "XXX" })).toBeNull();
   });
 });
 

@@ -22,6 +22,7 @@ Set in the Vercel project (Production). `DATABASE_URL` comes from the Neon integ
 | `AEROAPI_KEY` | FlightAware AeroAPI key |
 | `AEROAPI_MONTHLY_BUDGET_USD` | Default 5 |
 | `GEMINI_API_KEY` | Optional. Enables Gemini 4 Hydrogen to read activity pages. Without it, only structured data is used. |
+| `AIRLABS_API_KEY` | Optional. Second source for updated departure times; without it, only AeroAPI times are used. |
 | `APNS_KEY_P8` | Contents of the `.p8` key (or a file path when running locally) |
 | `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID`, `APNS_ENV` | `APNS_ENV=sandbox` for Xcode builds, `production` for TestFlight |
 | `MIN_TURNAROUND_MINUTES`, `LIVE_ACTIVITY_START_HOURS_BEFORE` | Defaults 35 and 4 |
@@ -67,6 +68,7 @@ Scenarios in `backend/fixtures/scenarios` are synthetic, modelled on the AeroAPI
 - Intervals follow `POLL_INTERVALS` in `backend/src/domain/pollingPlan.ts`: daily, hourly from 24 h, every 10 min from 4 h, every 3 min from 1 h until takeoff, every 15 min en route, every 5 min from 45 min before landing until 30 min after gate arrival.
 - The inbound aircraft is polled together with the flight from 6 h before departure until it reaches the gate. While the inbound flight has not departed, the flight before it is polled too and its delay carries over. If the inbound arrival plus `MIN_TURNAROUND_MINUTES` is later than our estimated departure, the Live Activity shows a forecast, labelled as such. An aircraft overdue at its origin moves the forecast along minute by minute. A forecast of 15 min or more, or a delay reported by the departure airport, sends one notification that the flight is delayed; the airline's own new time still sends another one with the minutes. While the airport reports a delay without the airline giving a new time, no estimated boarding is shown.
 - When boarding starts, everyone watching the flight gets one notification, either when the airport reports boarding or when the manual boarding time is reached, whichever comes first. Boarding estimated only from the departure time sends none.
+- From 6 hours before departure until the aircraft leaves the gate, the backend also queries AirLabs at most every 10 minutes. AirLabs estimated departure and arrival times are used only while AeroAPI still reports the scheduled departure time; once AeroAPI reports an updated time, AeroAPI takes precedence. AirLabs gates are ignored because they lag behind. The free plan allows 1,000 requests a month, and one flight uses about 40.
 - Every call is logged in `api_usage` at $0.005 per result set; failed calls count as $0, because FlightAware does not bill them. At 80 % of `AEROAPI_MONTHLY_BUDGET_USD` intervals double; at 100 % polling stops and a notification is sent once. Polling resumes next month.
 - Requests keep at least 6.5 s between calls across all function instances (Personal tier: 10 result sets per minute) and are retried twice with backoff on 429 and 5xx.
 

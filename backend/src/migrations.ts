@@ -393,4 +393,12 @@ alter table flights add column manual_boarding_at timestamptz;
 alter table flights add column boarding_alerted boolean not null default false;
 `,
   },
+  {
+    name: "028_airlabs_estimates",
+    sql: `
+alter table flights add column airlabs_out timestamptz;
+alter table flights add column airlabs_in timestamptz;
+alter table flights add column airlabs_at timestamptz;
+`,
+  },
 ];

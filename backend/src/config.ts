@@ -34,6 +34,7 @@ export function loadConfig() {
     aeroApiKey: optional("AEROAPI_KEY"),
     aeroApiMonthlyBudgetUsd: number("AEROAPI_MONTHLY_BUDGET_USD", 5),
     geminiApiKey: optional("GEMINI_API_KEY"),
+    airLabsApiKey: optional("AIRLABS_API_KEY"),
     minTurnaroundMinutes: number("MIN_TURNAROUND_MINUTES", 35),
     liveActivityStartHoursBefore: number("LIVE_ACTIVITY_START_HOURS_BEFORE", 4),
     cronSecret: optional("CRON_SECRET"),

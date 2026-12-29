@@ -12,6 +12,7 @@ import { airportArrival, airportDeparture, airportTerminal, inArrivalWindow, inD
 import { splitIdent } from "./airports/shared.ts";
 import { scheduledAsFlight, scheduleWindow } from "./domain/schedule.ts";
 import { nextPollAt, pollInterval, shouldPollInbound, POLL_INTERVALS, type BudgetLevel } from "./domain/pollingPlan.ts";
+import { fetchEstimate } from "./airlabs.ts";
 import { predictedDelayMinutes, withPreviousLeg } from "./domain/inbound.ts";
 import { alertFor, DELAY_ALERT_THRESHOLD_MINUTES, diff, isDelayExpected, type Alert, type FlightEvent, type Observation } from "./domain/diff.ts";
 import { buildAttributes, buildContentState, sameDisplay, NO_TRAVEL_DETAILS, type ContentState, type TravelDetails } from "./domain/contentState.ts";
@@ -40,6 +41,9 @@ export type FlightRow = {
   manual_gate_over: string | null;
   manual_boarding_at: Date | null;
   boarding_alerted: boolean;
+  airlabs_out: Date | null;
+  airlabs_in: Date | null;
+  airlabs_at: Date | null;
   airport_terminal: string | null;
   arrival_airport_flight_id: string | null;
   arrival_belt: string | null;
@@ -64,6 +68,8 @@ const ACTIVITY_MAX_AGE_MS = 450 * MINUTE;
 const ARRIVAL_START_BEFORE_LANDING_MS = 45 * MINUTE;
 const GATE_STATUS_INTERVAL_MS = MINUTE;
 const SHARED_RESOLUTION_MS = 10 * MINUTE;
+const AIRLABS_WINDOW_MS = 6 * 60 * MINUTE;
+const AIRLABS_INTERVAL_MS = 9 * MINUTE;
 const START_RETRY_AFTER_MS = 30 * MINUTE;
 
 export const hasLiveAirportData = (flight: FlightRow, now: number): boolean =>
@@ -90,8 +96,30 @@ export function withManualGate(s: FlightSnapshot, flight: Pick<FlightRow, "manua
   return flight.manual_gate === null || hasNewerOfficialGate ? s : { ...s, gateOrigin: flight.manual_gate };
 }
 
+const needsAirLabs = (s: FlightSnapshot, flight: FlightRow, now: number): boolean => {
+  const out = expectedOutMs(s);
+  return s.identIata !== null && !departed(s) && !s.cancelled && out !== null && Math.abs(out - now) <= AIRLABS_WINDOW_MS
+    && (flight.airlabs_at === null || now - flight.airlabs_at.getTime() >= AIRLABS_INTERVAL_MS);
+};
+
+export function withAirLabsTimes(s: FlightSnapshot, flight: Pick<FlightRow, "airlabs_out" | "airlabs_in">): FlightSnapshot {
+  const scheduledOut = isoToMs(s.scheduledOut);
+  const hasOwnEstimate = s.estimatedOut !== null && isoToMs(s.estimatedOut) !== scheduledOut;
+  if (flight.airlabs_out === null || scheduledOut === null || hasOwnEstimate || departed(s) || s.cancelled) return s;
+  const delay = flight.airlabs_out.getTime() - scheduledOut;
+  if (delay <= 0) return s;
+  const shift = (iso: string | null) => (iso ? new Date(Date.parse(iso) + delay).toISOString() : null);
+  return {
+    ...s,
+    estimatedOut: flight.airlabs_out.toISOString(),
+    estimatedOff: shift(s.scheduledOff),
+    estimatedOn: shift(s.scheduledOn),
+    estimatedIn: flight.airlabs_in?.toISOString() ?? shift(s.scheduledIn),
+  };
+}
+
 function withAirportData(s: FlightSnapshot, flight: FlightRow, now: number): FlightSnapshot {
-  let result = { ...s, terminalOrigin: s.terminalOrigin ?? flight.airport_terminal };
+  let result = { ...withAirLabsTimes(s, flight), terminalOrigin: s.terminalOrigin ?? flight.airport_terminal };
   if (flight.airport_gate && !s.actualOut && (hasLiveAirportData(flight, now) || !s.gateOrigin)) result = { ...result, gateOrigin: flight.airport_gate };
   if (hasLiveArrivalData(flight, now)) {
     result = { ...result, baggageClaim: flight.arrival_belt ?? result.baggageClaim, arrivalExit: flight.arrival_exit, baggageDelivering: flight.baggage_delivering };
@@ -193,6 +221,7 @@ export class Tracker {
     const fetched = normalize(raw);
     if (needsAirportRefresh(fetched, flight, now)) flight = await this.refreshAirportData(flight, fetched, now);
     if (!fetched.terminalOrigin && !flight.airport_terminal && !fetched.actualOut && !fetched.cancelled) flight = await this.fetchAirportTerminal(flight, fetched);
+    if (needsAirLabs(fetched, flight, now)) flight = await this.refreshAirLabs(flight, fetched, now);
     const official = withAirportData(fetched, flight, now);
     const snapshot = withManualGate(official, flight);
     const storedSnapshot = await this.latestSnapshot(flight.id, "flight");
@@ -435,6 +464,19 @@ export class Tracker {
       return { ...flight, airport_terminal: terminal };
     } catch (error) {
       this.log.warn({ err: error, flightId: flight.id }, "airport terminal unavailable");
+      return flight;
+    }
+  }
+
+  private async refreshAirLabs(flight: FlightRow, s: FlightSnapshot, now: number): Promise<FlightRow> {
+    if (!this.config.airLabsApiKey) return flight;
+    try {
+      const estimate = await fetchEstimate(this.config.airLabsApiKey, s);
+      const [updated] = await this.sql<FlightRow[]>`
+        update flights set airlabs_out = ${estimate?.out ?? null}, airlabs_in = ${estimate?.in ?? null}, airlabs_at = ${new Date(now)} where id = ${flight.id} returning *`;
+      return updated!;
+    } catch (error) {
+      this.log.warn({ err: error, flightId: flight.id }, "AirLabs unavailable");
       return flight;
     }
   }
