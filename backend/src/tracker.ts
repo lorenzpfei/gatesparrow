@@ -7,13 +7,13 @@ import { AeroApi, BudgetExhaustedError, monthSpendUsd, budgetLevel, type Schedul
 import { Apns, isDeadToken, type PushRequest } from "./push/apns.ts";
 import { endPayload, notificationPayload, startPayload, updatePayload } from "./push/payloads.ts";
 import { normalize, delayMinutes, deliverUntilMs, departed, displayIdent, expectedOutMs, isoToMs, type AeroFlight, type FlightSnapshot } from "./domain/snapshot.ts";
-import { deriveState, isTerminal, GATE_STATUS_MAX_AGE_MS, type FlightState, type GateStatus } from "./domain/state.ts";
+import { deriveState, isTerminal, GATE_STATUS_MAX_AGE_MS, type FlightState, type GateStatus, currentBoardingAt, isEstimatedBoarding } from "./domain/state.ts";
 import { airportArrival, airportDeparture, airportTerminal, inArrivalWindow, inDepartureWindow, inEarlyDepartureWindow } from "./airports/index.ts";
 import { splitIdent } from "./airports/shared.ts";
 import { scheduledAsFlight, scheduleWindow } from "./domain/schedule.ts";
 import { nextPollAt, pollInterval, shouldPollInbound, POLL_INTERVALS, type BudgetLevel } from "./domain/pollingPlan.ts";
 import { predictedDelayMinutes, withPreviousLeg } from "./domain/inbound.ts";
-import { alertFor, diff, isDelayExpected, type Alert, type FlightEvent, type Observation } from "./domain/diff.ts";
+import { alertFor, DELAY_ALERT_THRESHOLD_MINUTES, diff, isDelayExpected, type Alert, type FlightEvent, type Observation } from "./domain/diff.ts";
 import { buildAttributes, buildContentState, sameDisplay, NO_TRAVEL_DETAILS, type ContentState, type TravelDetails } from "./domain/contentState.ts";
 
 export type FlightRow = {
@@ -38,6 +38,8 @@ export type FlightRow = {
   airport_gate: string | null;
   manual_gate: string | null;
   manual_gate_over: string | null;
+  manual_boarding_at: Date | null;
+  boarding_alerted: boolean;
   airport_terminal: string | null;
   arrival_airport_flight_id: string | null;
   arrival_belt: string | null;
@@ -145,6 +147,16 @@ export class Tracker {
     return updated!;
   }
 
+  async setManualBoarding(flight: FlightRow, boardingAt: Date | null, now: number): Promise<FlightRow> {
+    const isAhead = boardingAt !== null && boardingAt.getTime() > now;
+    const [updated] = await this.sql<FlightRow[]>`
+      update flights set manual_boarding_at = ${boardingAt}, boarding_alerted = boarding_alerted and not ${isAhead},
+        next_poll_at = least(next_poll_at, ${boardingAt}) where id = ${flight.id} returning *`;
+    const observation = await this.observe(updated!, now);
+    if (observation) await this.syncLiveActivity(updated!, observation, () => null, false, now);
+    return updated!;
+  }
+
   async travelers(flightId: number): Promise<Map<number, TravelDetails>> {
     const rows = await this.sql<(TravelDetails & { user_id: number })[]>`select user_id, seats, boarding_group, checked_bags from flight_travelers where flight_id = ${flightId}`;
     return new Map(rows.map((row) => [row.user_id, row]));
@@ -161,13 +173,19 @@ export class Tracker {
     const gateStatus = liveGateStatus(flight, now);
     const delay = delayMinutes(snapshot);
     const predicted = predictedDelayMinutes(snapshot, inbound, this.config.minTurnaroundMinutes, now);
+    const expectsDelay = isDelayExpected(flight.airport_delayed, predicted);
+    const boardingAt = currentBoardingAt(snapshot, flight.manual_boarding_at);
+    const state = deriveState(snapshot, now, gateStatus, flight.airport_delayed && delay <= 0, boardingAt);
     return {
       snapshot,
-      state: deriveState(snapshot, now, gateStatus, flight.airport_delayed && delay <= 0),
+      state,
       gateStatus,
       delayMinutes: delay,
       predictedDelayMinutes: predicted,
-      delayExpected: flight.delay_expected || isDelayExpected(flight.airport_delayed, predicted),
+      delayExpected: flight.delay_expected || expectsDelay,
+      hasUntimedDelay: expectsDelay && delay < DELAY_ALERT_THRESHOLD_MINUTES,
+      boardingAt,
+      boardingStarted: flight.boarding_alerted || (state === "boarding" && !isEstimatedBoarding(state, gateStatus, boardingAt)),
     };
   }
 
@@ -191,6 +209,9 @@ export class Tracker {
       delayMinutes: delayMinutes(previousSnapshot),
       predictedDelayMinutes: flight.predicted_delay_minutes,
       delayExpected: flight.delay_expected,
+      hasUntimedDelay: next.hasUntimedDelay,
+      boardingAt: next.boardingAt,
+      boardingStarted: flight.boarding_alerted,
     };
 
     const events = diff(previous, next);
@@ -199,7 +220,11 @@ export class Tracker {
 
     const { level } = await this.budget();
     const plannedAt = flight.replay ? null : nextPollAt(snapshot, next.state, now, level);
-    const pollAt = plannedAt && inAirportWindow(snapshot, now) ? new Date(Math.min(plannedAt.getTime(), now + GATE_STATUS_INTERVAL_MS)) : plannedAt;
+    const pollAt = plannedAt && new Date(Math.min(
+      plannedAt.getTime(),
+      inAirportWindow(snapshot, now) ? now + GATE_STATUS_INTERVAL_MS : Infinity,
+      next.boardingAt !== null && next.boardingAt > now ? next.boardingAt : Infinity,
+    ));
 
     const eventIds = await this.sql.begin(async (tx) => {
       await tx`insert into flight_snapshots (flight_id, kind, payload, normalized)
@@ -214,6 +239,7 @@ export class Tracker {
         inbound_fa_flight_id = ${snapshot.inboundFaFlightId},
         predicted_delay_minutes = ${next.predictedDelayMinutes},
         delay_expected = ${next.delayExpected},
+        boarding_alerted = ${next.boardingStarted},
         alerted_delay_minutes = ${alertedDelayMinutes},
         next_poll_at = ${pollAt},
         archived = ${isTerminal(next.state)}
@@ -454,6 +480,7 @@ export class Tracker {
     const official = withAirportData(stored, flight, now);
     previous.state = before.state;
     previous.delayExpected = before.delay_expected;
+    previous.boardingStarted = before.boarding_alerted;
     const events = diff(previous, next);
     const alerts = (checkedBags: boolean | null) => alertFor(events, next, flight.alerted_delay_minutes, displayIdent(flight.ident, next.snapshot), checkedBags);
     const { alertedEvents, alertedDelayMinutes } = alerts(null);
@@ -462,7 +489,7 @@ export class Tracker {
       if (JSON.stringify(official) !== JSON.stringify(stored)) {
         await tx`update flight_snapshots set normalized = ${tx.json(official as never)} where id = ${snapshotId}`;
       }
-      await tx`update flights set state = ${next.state}, delay_expected = ${next.delayExpected}, alerted_delay_minutes = ${alertedDelayMinutes},
+      await tx`update flights set state = ${next.state}, delay_expected = ${next.delayExpected}, boarding_alerted = ${next.boardingStarted}, alerted_delay_minutes = ${alertedDelayMinutes},
         next_poll_at = ${new Date(now + GATE_STATUS_INTERVAL_MS)} where id = ${flight.id}`;
       return ids;
     });

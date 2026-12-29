@@ -56,6 +56,9 @@ const plannedObservation = (snapshot: FlightSnapshot, state: FlightState): Obser
   delayMinutes: delayMinutes(snapshot),
   predictedDelayMinutes: null,
   delayExpected: false,
+  hasUntimedDelay: false,
+  boardingAt: null,
+  boardingStarted: false,
 });
 
 const lookupQuery = {
@@ -372,6 +375,18 @@ export function registerRoutes(app: FastifyInstance, tracker: Tracker): void {
       const flight = await findFlight(request.params.id, userId(request));
       if (!flight) return reply.code(404).send({ error: "not_found" });
       const updated = await tracker.setManualGate(flight, request.body.gate?.toUpperCase() ?? null, Date.now());
+      return present(updated, viewerId(request));
+    },
+  );
+
+  app.put<{ Params: { id: number }; Body: { boardingAt: string | null } }>(
+    "/flights/:id/boarding",
+    { schema: { params: idParam, body: { type: "object", required: ["boardingAt"], properties: { boardingAt: { type: ["string", "null"], format: "date-time" } } } } },
+    async (request, reply) => {
+      const flight = await findFlight(request.params.id, userId(request));
+      if (!flight) return reply.code(404).send({ error: "not_found" });
+      const updated = await tracker.setManualBoarding(flight, request.body.boardingAt === null ? null : new Date(request.body.boardingAt), Date.now());
+      await invalidateSchedule();
       return present(updated, viewerId(request));
     },
   );

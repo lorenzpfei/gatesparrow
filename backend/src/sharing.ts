@@ -161,6 +161,7 @@ async function memberMayCall(sql: Sql, route: string, request: FastifyRequest, {
     case "GET /flights/:id":
     case "PATCH /flights/:id":
     case "PUT /flights/:id/gate":
+    case "PUT /flights/:id/boarding":
     case "DELETE /flights/:id":
     case "POST /flights/:id/live-activity":
     case "POST /flights/:id/live-activity/end":

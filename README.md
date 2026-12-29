@@ -66,6 +66,7 @@ Scenarios in `backend/fixtures/scenarios` are synthetic, modelled on the AeroAPI
 - Flights are resolved with `GET /flights/{ident}` and then polled with `GET /flights/{fa_flight_id}`. AeroAPI only returns flights up to two days ahead. Flights further out (up to a year) are looked up once in the airline schedule (`GET /schedules/{date_start}/{date_end}`, $0.02 per result set), stored with their planned route and times, and resolved automatically once they are in range; when a flight number operates more than once that day, the one matching the planned departure wins.
 - Intervals follow `POLL_INTERVALS` in `backend/src/domain/pollingPlan.ts`: daily, hourly from 24 h, every 10 min from 4 h, every 3 min from 1 h until takeoff, every 15 min en route, every 5 min from 45 min before landing until 30 min after gate arrival.
 - The inbound aircraft is polled together with the flight from 6 h before departure until it reaches the gate. While the inbound flight has not departed, the flight before it is polled too and its delay carries over. If the inbound arrival plus `MIN_TURNAROUND_MINUTES` is later than our estimated departure, the Live Activity shows a forecast, labelled as such. An aircraft overdue at its origin moves the forecast along minute by minute. A forecast of 15 min or more, or a delay reported by the departure airport, sends one notification that the flight is delayed; the airline's own new time still sends another one with the minutes. While the airport reports a delay without the airline giving a new time, no estimated boarding is shown.
+- When boarding starts, everyone watching the flight gets one notification, either when the airport reports boarding or when the manual boarding time is reached, whichever comes first. Boarding estimated only from the departure time sends none.
 - Every call is logged in `api_usage` at $0.005 per result set; failed calls count as $0, because FlightAware does not bill them. At 80 % of `AEROAPI_MONTHLY_BUDGET_USD` intervals double; at 100 % polling stops and a notification is sent once. Polling resumes next month.
 - Requests keep at least 6.5 s between calls across all function instances (Personal tier: 10 result sets per minute) and are retried twice with backoff on 429 and 5xx.
 
@@ -79,7 +80,7 @@ AeroAPI has no boarding status and reports gates and baggage belts with a delay,
 |---|---|---|---|---|---|---|
 | FRA Frankfurt | frankfurt-airport.com, website JSON | ✓ | gate open, boarding, gate closed, left the gate | ✓, often during approach | ✓ | ✓ |
 | MEX Mexico City | aicm.com.mx, HTML board | ✓ | gate closed | – | – | – |
-| GAP airports: AGU, BJX, GDL, HMO, KIN, LAP, LMM, MLM, MXL, PVR, SJD, TIJ, ZLO | aeropuertosgap.com.mx, HTML flight list per airport | ✓ | boarding (including last call), departed | ✓ | – | – |
+| GAP airports: AGU, BJX, GDL, HMO, KIN, LAP, LMM, MLM, MXL, PVR, SJD, TIJ, ZLO | aeropuertosgap.com.mx, HTML flight list per airport | ✓ | boarding (including last call), gate closed, departed | ✓ | – | – |
 | ASUR airports: CUN, CZM, HUX, MID, MTT, OAX, TAP, VER, VSA | asur.com.mx, JSON | – | go to gate (shown as gate open), closing (shown as boarding), departed | – | – | – |
 | HKG Hong Kong | hongkongairport.com, JSON | ✓ | gate open, boarding, gate closed, departed | ✓ | – | ✓ |
 | DOH Doha | dohahamadairport.com, JSON | ✓ | gate open, boarding, gate closed, departed | ✓ | – | ✓ |
@@ -91,7 +92,7 @@ Raw values the sources are mapped from, in `backend/src/airports/`:
 
 - FRA: `Gate offen`, `Boarding`, `Geschlossen`, `Position verlassen`, `Gestartet`; arrivals `Gepäckausgabe` for bags on the belt. The per-flight URL sits behind an edge cache of several minutes, so requests add a per-minute parameter.
 - MEX: `CERRADO`, `DEMORADO` (delayed). The board also shows `A TIEMPO` and `ATERRIZO`, which AeroAPI already covers. The full board ends about an hour ahead, so before that it is requested per airline, which covers the whole day.
-- GAP: `BRD`, `LSC` (last call), `OPE`, `RET` (delayed, without a new time). Flights are listed as `AM 211`, with a space. The backend reads each airport's own list, because the search by flight number returns only one entry for a flight between two GAP airports, possibly the other airport's.
+- GAP: `BRD`, `LSC` (last call), `CLS`, `OPE`, `RET` (delayed, without a new time). Flights are listed as `AM 211`, with a space. The backend reads each airport's own list, because the search by flight number returns only one entry for a flight between two GAP airports, possibly the other airport's.
 - ASUR: `Ir a puerta`, `Cerrando`, `Despegado`. The API has no gate and no baggage belt.
 - HKG, DOH, VIE, HND, TPE: English status texts, matched by pattern in `gateStatus()` in `boards.ts`. Texts it does not recognize are ignored.
 
@@ -110,6 +111,7 @@ All routes except `/health` and `/internal/tick` need `Authorization: Bearer $AP
 | `GET /flights/past` | All finished flights, newest first, for the history tab and its statistics |
 | `PATCH /flights/:id {seats, boardingGroup?, checkedBags?}` | Stores seats (like `12A`), boarding group and whether bags were checked per account, for the calling account only; seats and group appear in the Live Activity header |
 | `PUT /flights/:id/gate {gate}` | Stores a departure gate entered by hand for everyone following the flight (`null` removes it); shown until an official source reports a gate different from the one known when it was entered |
+| `PUT /flights/:id/boarding {boardingAt}` | Sets the manual boarding start time as an ISO timestamp; `null` clears it. Ignored once it is more than 90 minutes before expected departure (for example after a new delay). A live boarding status from the airport takes precedence. |
 | `DELETE /flights/:id` | Ends a running Live Activity and deletes the flight |
 | `POST /stays/preview {url}` | Name, image, city, coordinates and, where the link carries them, check-in and check-out for an Airbnb or Booking.com link |
 | `GET /stays`, `POST /stays`, `PATCH /stays/:id`, `DELETE /stays/:id` | Stays (hotels, apartments) shown between flights; `POST` and `PATCH` take `imageUrl` or `imageBase64` |

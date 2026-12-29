@@ -16,6 +16,7 @@ nonisolated enum PreviewFlights {
         inMinutes: Double,
         delay: Int = 0,
         boardingEstimated: Bool = false,
+        boardingAt: Double? = nil,
         airborne: Bool = false,
         landed: Bool = false,
         gate: String? = "A26",
@@ -26,12 +27,14 @@ nonisolated enum PreviewFlights {
         exit: String? = nil,
         checkedBags: Bool? = nil,
         forecast: Int? = nil,
+        delayExpected: Bool = false,
         seats: String? = nil,
         group: String? = nil
     ) -> FlightActivityAttributes.ContentState {
         FlightActivityAttributes.ContentState(
             status: status,
             boardingEstimated: boardingEstimated,
+            boardingAt: boardingAt.map(at),
             gateOrigin: gate,
             gateOriginChanged: previousGate != nil,
             gateOriginPrevious: previousGate,
@@ -52,6 +55,7 @@ nonisolated enum PreviewFlights {
             actualIn: landed ? at(inMinutes) : nil,
             delayMinutes: delay,
             predictedDelayMinutes: forecast,
+            delayExpected: delayExpected,
             progress: airborne ? 0.4 : nil,
             seats: seats,
             boardingGroup: group

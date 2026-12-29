@@ -74,6 +74,10 @@ nonisolated struct FlightPresentation {
     var previousGate: String? { gateChanged ? state.gateOriginPrevious : nil }
     var isAtGatePhase: Bool { ["gate_open", "boarding", "gate_closed"].contains(state.status) }
 
+    var boardingAt: Date? { hasLeftGate ? nil : Self.date(state.boardingAt) }
+
+    private var isDelayExpected: Bool { state.delayExpected == true && !isDelayed }
+
     private var estimatedBoardingStatus: LocalizedStringResource? {
         guard state.boardingEstimated, let out = departure.display else { return nil }
         if state.status == "gate_closed" {
@@ -194,7 +198,9 @@ nonisolated struct FlightPresentation {
         case "gate_open": "status.gate_open"
         case "boarding": estimatedBoardingStatus ?? "status.boarding"
         case "gate_closed": estimatedBoardingStatus ?? "status.gate_closed"
+        case _ where boardingAt != nil: "status.boarding_at \(localTime(boardingAt ?? .now, in: departure.timeZone))"
         case _ where isDelayed: "status.delayed \(state.delayMinutes)"
+        case _ where isDelayExpected: "status.delay_expected"
         case "boarding_window": estimatedBoardingStatus ?? "status.on_time"
         default: "status.on_time"
         }
@@ -207,7 +213,7 @@ nonisolated struct FlightPresentation {
     }
 
     var isNoteWarning: Bool {
-        state.status == "diverted" || isDelayed && !hasLeftGate && !isAtGatePhase && !isCancelled
+        state.status == "diverted" || (isDelayed || isDelayExpected) && !hasLeftGate && !isAtGatePhase && !isCancelled
     }
 }
 

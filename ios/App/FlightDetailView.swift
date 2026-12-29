@@ -528,6 +528,9 @@ private struct HistoryView: View {
                 Text("detail.source.flightaware \(time)")
             }
         }
+        if p.boardingAt != nil {
+            Text("detail.source.boarding_manual")
+        }
         if p.state.boardingEstimated {
             Text("detail.source.boarding_estimated")
         }

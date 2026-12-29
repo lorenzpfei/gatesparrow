@@ -250,6 +250,20 @@ struct APIClient {
         return try Self.decoder.decode(Flight.self, from: await send("PUT", "flights/\(flightId)/gate", body: Body(gate: gate)).0)
     }
 
+    func setBoarding(flightId: Int, at date: Date?) async throws -> Flight {
+        struct Body: Encodable {
+            var boardingAt: String?
+
+            func encode(to encoder: any Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(boardingAt, forKey: .boardingAt)
+            }
+
+            private enum CodingKeys: CodingKey { case boardingAt }
+        }
+        return try Self.decoder.decode(Flight.self, from: await send("PUT", "flights/\(flightId)/boarding", body: Body(boardingAt: date?.ISO8601Format())).0)
+    }
+
     func endLiveActivity(flightId: Int, activityId: String) async throws {
         _ = try await send("POST", "flights/\(flightId)/live-activity/end", body: ["activityId": activityId] as [String: String])
     }

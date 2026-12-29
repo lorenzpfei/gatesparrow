@@ -3,9 +3,12 @@ import type { Alert } from "../domain/diff.ts";
 
 const ALERT_SOUND = "default";
 
+const titleKey = (alert: Alert): string => alert.titleKey ?? `${alert.key}.title`;
+const bodyKey = (alert: Alert): string | null => (alert.bodyKey === undefined ? `${alert.key}.body` : alert.bodyKey);
+
 const localizedAlert = (alert: Alert) => ({
-  title: { "loc-key": `${alert.key}.title`, "loc-args": alert.args },
-  body: alert.titleOnly ? "" : { "loc-key": `${alert.key}.body`, "loc-args": alert.args },
+  title: { "loc-key": titleKey(alert), "loc-args": alert.args },
+  body: bodyKey(alert) === null ? "" : { "loc-key": bodyKey(alert), "loc-args": alert.args },
   sound: ALERT_SOUND,
 });
 
@@ -53,7 +56,7 @@ export function endPayload(timestamp: number, state: ContentState | null, dismis
 export function notificationPayload(alert: Alert) {
   return {
     aps: {
-      alert: { "title-loc-key": `${alert.key}.title`, "title-loc-args": alert.args, ...(alert.titleOnly ? {} : { "loc-key": `${alert.key}.body`, "loc-args": alert.args }) },
+      alert: { "title-loc-key": titleKey(alert), "title-loc-args": alert.args, ...(bodyKey(alert) === null ? {} : { "loc-key": bodyKey(alert), "loc-args": alert.args }) },
       sound: ALERT_SOUND,
       "interruption-level": "time-sensitive",
     },

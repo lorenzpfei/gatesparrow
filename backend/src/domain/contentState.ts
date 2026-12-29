@@ -5,6 +5,7 @@ import { isEstimatedBoarding } from "./state.ts";
 export type ContentState = {
   status: string;
   boardingEstimated: boolean;
+  boardingAt: number | null;
   gateOrigin: string | null;
   gateOriginChanged: boolean;
   gateOriginPrevious: string | null;
@@ -25,6 +26,7 @@ export type ContentState = {
   actualIn: number | null;
   delayMinutes: number;
   predictedDelayMinutes: number | null;
+  delayExpected: boolean;
   progress: number | null;
   seats: string | null;
   boardingGroup: string | null;
@@ -65,7 +67,8 @@ export function buildContentState(
   const s = o.snapshot;
   return {
     status: o.state,
-    boardingEstimated: isEstimatedBoarding(o.state, o.gateStatus),
+    boardingEstimated: isEstimatedBoarding(o.state, o.gateStatus, o.boardingAt),
+    boardingAt: o.boardingAt === null ? null : Math.floor(o.boardingAt / 1000),
     gateOrigin: s.gateOrigin,
     gateOriginChanged: previousGateOrigin !== null,
     gateOriginPrevious: previousGateOrigin,
@@ -86,6 +89,7 @@ export function buildContentState(
     actualIn: unixSeconds(s.actualIn),
     delayMinutes: o.delayMinutes,
     predictedDelayMinutes: o.predictedDelayMinutes,
+    delayExpected: o.hasUntimedDelay,
     progress: flightProgress(s, now),
     seats: traveler.seats.length > 0 ? traveler.seats.join(" ") : null,
     boardingGroup: traveler.boarding_group,

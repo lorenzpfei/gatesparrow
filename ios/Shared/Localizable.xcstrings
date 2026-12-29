@@ -2627,6 +2627,23 @@
         }
       }
     },
+    "detail.source.boarding_manual": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boarding time entered by hand"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boardingzeit von Hand eingetragen"
+          }
+        }
+      }
+    },
     "error.aeroapi_not_configured": {
       "extractionState": "manual",
       "localizations": {
@@ -5184,6 +5201,40 @@
         }
       }
     },
+    "status.boarding_at %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boarding at %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boarding um %@"
+          }
+        }
+      }
+    },
+    "status.delay_expected": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delay expected"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verspätung erwartet"
+          }
+        }
+      }
+    },
     "stay.add_time": {
       "extractionState": "manual",
       "localizations": {
@@ -6721,6 +6772,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Adresse ändern"
+          }
+        }
+      }
+    },
+    "boarding.time": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boarding time"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boardingzeit"
+          }
+        }
+      }
+    },
+    "boarding.manual_footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take it from the airport screen, in the departure airport's local time. Everyone in the trip gets a notification when boarding starts."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nimm sie von der Anzeigetafel in der Ortszeit des Abflughafens. Alle in der Reise bekommen eine Mitteilung, sobald das Boarding beginnt."
           }
         }
       }

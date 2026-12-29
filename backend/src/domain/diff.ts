@@ -8,6 +8,9 @@ export type Observation = {
   delayMinutes: number;
   predictedDelayMinutes: number | null;
   delayExpected: boolean;
+  hasUntimedDelay: boolean;
+  boardingAt: number | null;
+  boardingStarted: boolean;
 };
 
 export type EventType =
@@ -22,6 +25,7 @@ export type EventType =
   | "delay_changed"
   | "predicted_delay_changed"
   | "delay_expected"
+  | "boarding_started"
   | "inbound_changed"
   | "cancelled"
   | "diverted";
@@ -55,6 +59,7 @@ export function diff(prev: Observation | null, next: Observation): FlightEvent[]
   }
   push("delay_changed", prev.delayMinutes, next.delayMinutes);
   push("predicted_delay_changed", prev.predictedDelayMinutes, next.predictedDelayMinutes);
+  if (next.boardingStarted && !prev.boardingStarted) push("boarding_started", false, true);
   if (next.delayExpected && !prev.delayExpected) push("delay_expected", false, true);
   if (next.snapshot.baggageDelivering && !prev.snapshot.baggageDelivering) push("baggage_delivery_started", false, true);
   if (next.snapshot.cancelled && !prev.snapshot.cancelled) push("cancelled", false, true);
@@ -67,7 +72,7 @@ export const DELAY_ALERT_THRESHOLD_MINUTES = 15;
 export const isDelayExpected = (airportDelayed: boolean, predictedDelayMinutes: number | null): boolean =>
   airportDelayed || (predictedDelayMinutes ?? 0) >= DELAY_ALERT_THRESHOLD_MINUTES;
 
-export type Alert = { key: string; args: string[]; titleOnly?: true };
+export type Alert = { key: string; args: string[]; titleKey?: string; bodyKey?: string | null };
 
 export function alertFor(
   events: FlightEvent[],
@@ -113,9 +118,15 @@ export function alertFor(
           candidates.push({ event, alert: { key, args: [ident, String(next.delayMinutes)] } });
         }
         break;
+      case "boarding_started": {
+        const gate = next.snapshot.gateOrigin;
+        const bodyKey = gate ? "alert.gate_origin_assigned.body" : null;
+        if (!next.snapshot.actualOut) candidates.push({ event, alert: { key: "alert.boarding", args: [ident, gate ?? ""], titleKey: "status.boarding", bodyKey } });
+        break;
+      }
       case "delay_expected":
         if (Math.max(next.delayMinutes, alertedDelayMinutes) < DELAY_ALERT_THRESHOLD_MINUTES) {
-          candidates.push({ event, alert: { key: "alert.delayed", args: [ident], titleOnly: true } });
+          candidates.push({ event, alert: { key: "alert.delayed", args: [ident], bodyKey: null } });
         }
         break;
       default:
@@ -123,7 +134,7 @@ export function alertFor(
     }
   }
 
-  const priority = ["alert.cancelled", "alert.diverted", "alert.gate_origin_changed", "alert.gate_origin_assigned", "alert.delayed", "alert.delay_recovered", "alert.gate_destination_changed", "alert.baggage_delivery", "alert.baggage_claim"];
+  const priority = ["alert.cancelled", "alert.diverted", "alert.boarding", "alert.gate_origin_changed", "alert.gate_origin_assigned", "alert.delayed", "alert.delay_recovered", "alert.gate_destination_changed", "alert.baggage_delivery", "alert.baggage_claim"];
   candidates.sort((a, b) => priority.indexOf(a.alert.key) - priority.indexOf(b.alert.key));
   return {
     alert: candidates[0]?.alert ?? null,

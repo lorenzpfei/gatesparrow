@@ -12,6 +12,8 @@ struct SeatEditorView: View {
     @State private var gate: String
     private let initialGate: String
     private let canEditGate: Bool
+    @State private var boardingAt: Date?
+    private let initialBoardingAt: Date?
     @State private var isSaving = false
     @State private var errorMessage: String?
 
@@ -25,6 +27,8 @@ struct SeatEditorView: View {
         _checkedBags = State(initialValue: flight.checkedBags)
         initialGate = flight.contentState?.gateOrigin ?? ""
         _gate = State(initialValue: initialGate)
+        initialBoardingAt = flight.presentation?.boardingAt
+        _boardingAt = State(initialValue: initialBoardingAt)
         canEditGate = flight.contentState != nil && flight.source?.provider != "schedule" && flight.presentation?.hasLeftGate == false
     }
 
@@ -76,6 +80,21 @@ struct SeatEditorView: View {
                         .foregroundStyle(isGateValid ? Palette.inkSecondary : Palette.critical)
                 }
             }
+            if canEditGate, !isAddingFlight, let departure = flight.presentation?.departure {
+                Section {
+                    if let boardingAt {
+                        DatePicker("boarding.time", selection: Binding(get: { boardingAt }, set: { self.boardingAt = Self.nearest($0, to: departure.display) }), displayedComponents: .hourAndMinute)
+                            .environment(\.timeZone, departure.timeZone)
+                        Button("action.clear", role: .destructive) { self.boardingAt = nil }
+                    } else {
+                        LabeledContent("boarding.time") {
+                            Button("stay.add_time") { boardingAt = (departure.display ?? .now).addingTimeInterval(-45 * 60) }
+                        }
+                    }
+                } footer: {
+                    Text("boarding.manual_footer")
+                }
+            }
             Section("seats.group") {
                 TextField("seats.group_placeholder", text: $group)
                     .autocorrectionDisabled()
@@ -116,6 +135,12 @@ struct SeatEditorView: View {
         }
     }
 
+    private static func nearest(_ time: Date, to departure: Date?) -> Date {
+        guard let departure else { return time }
+        let day: TimeInterval = 24 * 3600
+        return time.addingTimeInterval((departure.timeIntervalSince(time) / day).rounded() * day)
+    }
+
     private func save() async {
         guard let client = store.client, let seats else { return }
         isSaving = true
@@ -130,6 +155,9 @@ struct SeatEditorView: View {
             )
             if trimmedGate != initialGate {
                 updated = try await client.setGate(flightId: flight.id, gate: trimmedGate.isEmpty ? nil : trimmedGate)
+            }
+            if boardingAt != initialBoardingAt {
+                updated = try await client.setBoarding(flightId: flight.id, at: boardingAt)
             }
             onSaved(updated)
         } catch {

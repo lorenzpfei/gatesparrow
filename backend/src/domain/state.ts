@@ -31,7 +31,7 @@ export function doneAt(s: FlightSnapshot): number | null {
   return actualOn === null ? null : actualOn + DONE_AFTER_ON_MS;
 }
 
-export function deriveState(s: FlightSnapshot, now: number, gateStatus: GateStatus | null = null, isDelayedWithoutTime = false): FlightState {
+export function deriveState(s: FlightSnapshot, now: number, gateStatus: GateStatus | null = null, isDelayedWithoutTime = false, boardingAt: number | null = null): FlightState {
   const done = doneAt(s);
   if (done !== null && now >= done) return "done";
   if (s.cancelled) return "cancelled";
@@ -41,6 +41,7 @@ export function deriveState(s: FlightSnapshot, now: number, gateStatus: GateStat
   if (s.actualOff) return "airborne";
   if (s.actualOut) return "departed";
   if (gateStatus) return gateStatus;
+  if (boardingAt !== null) return now >= boardingAt ? "boarding" : "scheduled";
   if (isDelayedWithoutTime) return "scheduled";
   const out = expectedOutMs(s);
   if (out !== null && now >= out - GATE_CLOSES_MS) return "gate_closed";
@@ -49,7 +50,15 @@ export function deriveState(s: FlightSnapshot, now: number, gateStatus: GateStat
   return "scheduled";
 }
 
-export const isEstimatedBoarding = (state: FlightState, gateStatus: GateStatus | null): boolean =>
-  gateStatus === null && (state === "boarding_window" || state === "boarding" || state === "gate_closed");
+const MAX_BOARDING_BEFORE_OUT_MS = 90 * MINUTE;
+
+export function currentBoardingAt(s: FlightSnapshot, manualBoardingAt: Date | null): number | null {
+  const out = expectedOutMs(s);
+  if (manualBoardingAt === null || s.actualOut || s.actualOff || s.cancelled) return null;
+  return out !== null && manualBoardingAt.getTime() < out - MAX_BOARDING_BEFORE_OUT_MS ? null : manualBoardingAt.getTime();
+}
+
+export const isEstimatedBoarding = (state: FlightState, gateStatus: GateStatus | null, boardingAt: number | null): boolean =>
+  gateStatus === null && boardingAt === null && (state === "boarding_window" || state === "boarding" || state === "gate_closed");
 
 export const isTerminal = (state: FlightState): boolean => state === "done" || state === "cancelled";

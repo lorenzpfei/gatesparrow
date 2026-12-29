@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { deliverUntilMs, expectedOutMs, normalize, delayMinutes, displayIdent, type AeroFlight } from "../src/domain/snapshot.ts";
-import { deriveState } from "../src/domain/state.ts";
+import { currentBoardingAt, deriveState } from "../src/domain/state.ts";
 import { nextPollAt, pollInterval, shouldPollInbound } from "../src/domain/pollingPlan.ts";
 import { predictedDelayMinutes, withPreviousLeg } from "../src/domain/inbound.ts";
 import { alertFor, diff, type Observation } from "../src/domain/diff.ts";
@@ -23,7 +23,7 @@ const observe = (flight: AeroFlight, now: number, inbound: AeroFlight | null = n
     gateStatus: null,
     delayMinutes: delayMinutes(snapshot),
     predictedDelayMinutes: predictedDelayMinutes(snapshot, inbound ? normalize(inbound) : null, 35, now),
-    delayExpected: false,
+    delayExpected: false, hasUntimedDelay: false, boardingAt: null, boardingStarted: false,
   };
 };
 
@@ -166,6 +166,26 @@ describe("delay without a new time", () => {
   it("does not claim boarding while the airport reports a delay the airline has not timed", () => {
     const almostOut = expectedOutMs(snap({ actual_out: null }))! - 10 * MINUTE;
     expect(deriveState(snap({ actual_out: null }), almostOut, null, true)).toBe("scheduled");
+  });
+});
+
+describe("boarding time entered by hand", () => {
+  const flight = snap({ actual_out: null });
+  const out = expectedOutMs(flight)!;
+
+  it("starts boarding at that time and never claims an estimated phase before it", () => {
+    const boardingAt = currentBoardingAt(flight, new Date(out + 2 * HOUR));
+    expect(boardingAt).toBe(out + 2 * HOUR);
+    expect(deriveState(flight, out + HOUR, null, false, boardingAt)).toBe("scheduled");
+    expect(deriveState(flight, out + 2 * HOUR, null, false, boardingAt)).toBe("boarding");
+    expect(deriveState(flight, out + HOUR, "gate_closed", false, boardingAt)).toBe("gate_closed");
+  });
+
+  it("is dropped once a new delay leaves it far ahead of departure", () => {
+    const entered = new Date(out - 45 * MINUTE);
+    const delayed = snap({ actual_out: null, estimated_out: new Date(out + 2 * HOUR).toISOString() });
+    expect(currentBoardingAt(flight, entered)).toBe(entered.getTime());
+    expect(currentBoardingAt(delayed, entered)).toBeNull();
   });
 });
 

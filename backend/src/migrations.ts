@@ -386,4 +386,11 @@ alter table flights add column airport_delayed boolean not null default false;
 alter table flights add column delay_expected boolean not null default false;
 `,
   },
+  {
+    name: "027_manual_boarding",
+    sql: `
+alter table flights add column manual_boarding_at timestamptz;
+alter table flights add column boarding_alerted boolean not null default false;
+`,
+  },
 ];

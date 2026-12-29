@@ -10,6 +10,7 @@ const MAX_MINUTES_APART = 180;
 const gateStatuses: Record<string, GateStatus> = {
   BRD: "boarding",
   LSC: "boarding",
+  CLS: "gate_closed",
   OPE: "departed",
 };
 
