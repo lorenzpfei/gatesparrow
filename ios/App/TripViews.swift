@@ -389,17 +389,18 @@ struct TripTimelineView: View {
                 }
                 .background(Color(.systemGroupedBackground))
                 .onScrollTargetVisibilityChange(idType: String.self) { ids in
-                    if let day = ids.lazy.compactMap(TimelineLayout.day(of:)).first { focusDay = day }
+                    let visible = ids.compactMap(TimelineLayout.day(of:))
+                    if let day = visible.first(where: { $0 == layout.today }) ?? visible.first { focusDay = day }
                 }
                 .task {
-                    guard !didScroll, let target = timeline.scrollTarget.map(layout.anchor(for:)) else { return }
+                    guard !didScroll, timeline.scrollTarget != nil else { return }
                     didScroll = true
                     await Task.yield()
-                    proxy.scrollTo(target, anchor: .top)
+                    await scroll(proxy, timeline: timeline, layout: layout)
                 }
                 .onChange(of: store.tripTabEntries) {
-                    guard timeline.todayInTrip, let target = timeline.scrollTarget.map(layout.anchor(for:)) else { return }
-                    proxy.scrollTo(target, anchor: .top)
+                    guard timeline.todayInTrip else { return }
+                    Task { await scroll(proxy, timeline: timeline, layout: layout) }
                 }
                 .task(id: timeline.legs) {
                     await TravelTimes.shared.request(timeline.legs)
@@ -460,6 +461,15 @@ struct TripTimelineView: View {
             NavigationStack { GapIdeasView(contents: contents, target: target) { gap = nil } }
                 .presentationDetents([.medium, .large])
         }
+    }
+
+    private func scroll(_ proxy: ScrollViewProxy, timeline: TripTimeline, layout: TimelineLayout) async {
+        guard let target = timeline.scrollTarget else { return }
+        proxy.scrollTo(layout.anchor(for: target), anchor: .top)
+        guard timeline.todayInTrip else { return }
+        // The row only exists once the lazy stack has laid out its day, and the pinned hotel card covers the top.
+        try? await Task.sleep(for: .milliseconds(50))
+        proxy.scrollTo(target, anchor: UnitPoint(x: 0.5, y: 0.2))
     }
 
     private func days(_ days: [TimelineDay], contents: TripContents) -> some View {
@@ -588,6 +598,8 @@ struct TimelineLayout {
             }
         }
     }
+
+    var today: String? { stretches.lazy.flatMap(\.days).first(where: \.isToday)?.day }
 
     func anchor(for rowId: String) -> String {
         stretches.lazy.flatMap(\.days).first { $0.rows.contains { $0.id == rowId } }?.id ?? rowId
